@@ -6,10 +6,10 @@
 <meta name="theme-color" content="#0F7B6C">
 <meta name="description" content="إنجاز شات — مراسلة فورية ببيوزرنيم وباسورد بدون رقم موبايل">
 <title>إنجاز شات</title>
-<link rel="manifest" href="manifest.webmanifest?v=0.1.0+5">
+<link rel="manifest" href="manifest.webmanifest?v=0.2.0+1">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="app.css?v=0.1.0+5">
+<link rel="stylesheet" href="app.css?v=0.2.0+1">
 </head>
 <body>
 
@@ -112,6 +112,23 @@
     <input type="file" id="file-input" class="hidden" multiple>
   </main>
 
+
+  <section id="admin-screen" class="admin hidden">
+    <header class="admin-head">
+      <button class="icon-btn" id="btn-admin-back">→</button>
+      <strong>لوحة الأدمن</strong>
+      <span class="spacer"></span>
+      <button class="ghost sm" id="btn-bots-all-off">إيقاف الكل</button>
+      <button class="primary sm" id="btn-bots-all-on">تشغيل الكل</button>
+    </header>
+    <div class="admin-body">
+      <div class="card" id="usage-card"></div>
+      <h3>البوتات</h3>
+      <ul id="bot-list" class="bot-list"></ul>
+      <h3>سجل الإرسال</h3>
+      <ul id="send-log" class="log-list"></ul>
+    </div>
+  </section>
   <div id="chat-placeholder" class="chat-placeholder">
     <img src="icons/icon-192.png" alt="" width="72" height="72">
     <p>اختار محادثة من القايمة، أو ابدأ واحدة جديدة.</p>
@@ -121,8 +138,8 @@
 <div id="toast-wrap" class="toast-wrap"></div>
 <div id="modal-root" class="modal-root hidden"><div class="modal" id="modal-box"></div></div>
 
-<script src="vendor/supabase.js?v=0.1.0+5"></script>
-<script src="config.js?v=0.1.0+5"></script>
-<script src="app.js?v=0.1.0+5"></script>
+<script src="vendor/supabase.js?v=0.2.0+1"></script>
+<script src="config.js?v=0.2.0+1"></script>
+<script src="app.js?v=0.2.0+1"></script>
 </body>
 </html>

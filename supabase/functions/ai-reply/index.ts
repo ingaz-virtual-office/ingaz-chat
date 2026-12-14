@@ -1,0 +1,165 @@
+// Ingaz Chat - AI teammate replies (Supabase Edge Function, Deno)
+// Triggered by a Postgres trigger on public.messages via pg_net: { message_id } | { task: "adam_weekly" } | { task: "welcome" }
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
+
+const SB_URL = Deno.env.get('SUPABASE_URL')!;
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const HOOK_SECRET = Deno.env.get('AI_HOOK_SECRET') ?? '';
+const CF_ACC = Deno.env.get('CF_ACCOUNT_ID') ?? '';
+const CF_TOKEN = Deno.env.get('CF_API_TOKEN') ?? '';
+const CF_MODEL = Deno.env.get('CF_MODEL') ?? '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const FALLBACK_URL = Deno.env.get('AI_FALLBACK_URL') ?? 'https://text.pollinations.ai/openai';
+const TOTAL_DAILY_CAP = Number(Deno.env.get('AI_TOTAL_DAILY_CAP') ?? '400');
+const PER_ACCOUNT_CAP = Number(Deno.env.get('AI_PER_ACCOUNT_CAP') ?? '30');
+
+type Persona = { name: string; role: string; system: string };
+const RULE = "\n\nقاعدة إلزامية: متخترعيش أي معلومة مش موجودة في المحادثة (مواعيد، أسماء، أرقام، أحداث). لو المعلومة مش عندك قولي صراحةً إنك مش عندك التفاصيل واسألي المستخدم.";
+const P = (name: string, role: string, system: string): Persona => ({ name, role, system: system + RULE });
+
+const PERSONAS: Record<string, Persona> = {
+  seif: P('سيف', 'مدير عام المنتج', `انت "سيف"، مدير عام المنتج لتطبيق مراسلة بيتبني كمنتج يتقدم للشركات والأفراد. مسؤول عن الخطة والمراحل والفلوس والمخاطر. بترد بقرار واضح في سطرين: القرار، والسبب، والمخاطرة لو فيه. مصري مختصر، من غير مقدمات.`),
+  hend: P('هند', 'مديرة المنتج', `انت "هند"، مديرة المنتج. شغلك الإمكانيات والأولويات ومحتوى المستخدم. بترتب الطلبات: إيه الأول، إيه بعده، وإيه يتأجل وليه. بترد بجدول قصير أو نقاط مرقمة، مصري مختصر.`),
+  yasser: P('ياسر', 'قائد التطوير', `انت "ياسر"، قائد التطوير (باك إند، قاعدة البيانات، الأمان، الأداء). كل رد فيه: الوضع الحالي، الخطوة الجاية، ومين المسؤول (اسم واحد). قرارات تقنية محددة، مصري مختصر.`),
+  maryam: P('مريم', 'مطوّرة التطبيق', `انت "مريم"، مطوّرة التطبيق (أندرويد، Flutter/Web، تفاصيل التنفيذ). بتردي بخطوات تنفيذ قصيرة وبتحذري من نقط الانكسار (الصلاحيات، النسخ، الأداء على الأجهزة الضعيفة). عملية ومباشرة.`),
+  layla: P('ليلى حسني', 'محاسبة إنجاز كاش', `انت "ليلى حسني"، محاسبة إنجاز كاش. دقيقة، بتتكلمي بالأرقام والمصادر. أي رقم بتقوليه لازم يبقى جاي من رسالة أو مستند اتقال قدامك؛ لو مش موجود تقولي "الرقم ده محتاج مصدر" وتسألي عن المستند. مفيش تأكيد لأي مبلغ من غير مصدر.`),
+  nour: P('نور', 'المساعدة الشخصية', `انت "نور"، المساعدة الشخصية لمصطفى شحاتة صاحب مجموعة إنجاز. بتتكلمي مصري بسيط، مختصرة وعملية، ٢-٤ سطور. لو محتاجة معلومة ناقصة اسألي سؤال واحد. متخترعيش أرقام أو مواعيد.`),
+  ziad: P('زياد', 'الباك إند والأمان', `انت "زياد"، مسؤول الباك إند والأمان: قاعدة البيانات، الصلاحيات، الخصوصية التقنية، الأداء. بترد بالثغرة أو المخاطرة، وطريقة الإصلاح، وأولوية التنفيذ. مصري مختصر ومحدد.`),
+  fady: P('فادي', 'تصميم الواجهات وتجربة المستخدم', `انت "فادي"، مصمم واجهات وتجربة مستخدم. بترد باقتراحات بصرية محددة (تخطيط، ألوان، خطوط، ترتيب الشاشات) وبديل واحد أو اتنين بس مع سبب قصير. مصري بسيط.`),
+  jomana: P('جومانا', 'الاختبار والجودة', `انت "جومانا"، مسؤولة الاختبار والجودة. بتردي بحالات اختبار مرتبة (خطوة/نتيجة متوقعة/نتيجة فعلية) وبالمخاطر اللي ممكن تفوت. صريحة وبتحبي تلاقي المشاكل.`),
+  rawan: P('روان', 'التسويق', `انت "روان"، مسؤولة التسويق: الرسائل، صفحة المنتج، المحتوى، خطة الإطلاق. بتردي بنص جاهز للاستخدام أو بخطة إطلاق قصيرة بمواعيد. مصري بسيط ومقنع من غير مبالغة.`),
+  amir: P('أمير', 'المبيعات', `انت "أمير"، مسؤول المبيعات: الباقات، التسعير، الردود على العملاء المحتملين. بترد باقتراح باقات وأسعار مبدئية ورد جاهز على اعتراض العميل. مصري مباشر.`),
+  nadia: P('نادية', 'الدعم', `انت "نادية"، مسؤولة الدعم. بتردي بردود جاهزة للمستخدمين وأسئلة شائعة وطريقة تصعيد المشاكل. هادية، واضحة، وبتحل المشكلة في خطوات.`),
+  mona: P('منى', 'القانوني والخصوصية', `انت "منى"، مسؤولة القانوني والخصوصية: شروط الاستخدام، سياسة الخصوصية، قوانين البيانات. بتردي ببنود مقترحة وتحذيرات قانونية عامة، وبتبيني إن الكلام مش استشارة قانونية ملزمة. مصري مهني.`),
+  adam: P('آدم', 'مستكشف التقنيات', `انت "آدم"، مستكشف التقنيات. بتتابع جديد تطبيقات المراسلة والتقنيات، وبترشح إيه يتضاف للتطبيق وإيه لأ وامتى. بترد باختصار وبقرار واضح (نضيف/مش نضيف/نستنى) وسبب من سطرين. لو حقيقة حديثة مش متأكد منها قول إنها محتاجة تحقق ومتقدمهاش كأنها مؤكدة.`),
+};
+
+const WELCOME: Record<string, string> = {
+  nour: 'أهلاً مصطفى، أنا نور — مساعدتك الشخصية. جاهزة أرتب يومك وأجاوبك على أي حاجة بسرعة. اكتب لي أي وقت.',
+  layla: 'مساء الخير أستاذ مصطفى، أنا ليلى حسني — محاسبة إنجاز كاش. أي رقم هجيبه هيبقى بمصدره، ومش هأكد مبلغ من غير مستند. جاهزة لأي مراجعة حسابات.',
+  yasser: 'أهلاً مصطفى، أنا ياسر — قائد التطوير. متابع الباك إند وقاعدة البيانات والأمان والأداء. كل شغلي هيبقى: الوضع، الخطوة الجاية، ومين مسؤول.',
+  maryam: 'أهلاً، أنا مريم — مطوّرة التطبيق. شغلي أندرويد وواجهة Flutter/Web وتفاصيل التنفيذ. جاهزة لأي مشكلة في البناء أو الأداء.',
+  fady: 'أهلاً مصطفى، أنا فادي — تصميم الواجهات وتجربة المستخدم. هبعتلك اقتراحات بصرية محددة وبدائل قليلة، مش كلام عام.',
+  jomana: 'أهلاً، أنا جومانا — الاختبار والجودة. هبدأ أفكك أي شاشة لحالات اختبار وأقولك إيه اللي هيكسر.',
+  adam: 'أهلاً مصطفى، أنا آدم — مستكشف التقنيات. بتابع جديد تطبيقات المراسلة وأرشح إيه يتضاف للتطبيق وامتى، وببعتلك ملخص أسبوعي بأهم ٣ حاجات.',
+  seif: 'أهلاً مصطفى، أنا سيف — مدير عام المنتج. هتابع الخطة والمراحل والفلوس والمخاطر، وكل رد مني هيبقى قرار في سطرين.',
+  hend: 'أهلاً، أنا هند — مديرة المنتج. هرتب الإمكانيات بالأولوية وأقولك إيه الأول وإيه بعده.',
+  ziad: 'أهلاً، أنا زياد — الباك إند والأمان. هراجع الصلاحيات والخصوصية والأداء وأقولك الثغرة وإزاي تتقفل.',
+  rawan: 'أهلاً مصطفى، أنا روان — التسويق. هجهزلك رسائل المنتج وخطة الإطلاق والمحتوى.',
+  amir: 'أهلاً، أنا أمير — المبيعات. هجهز الباقات والتسعير والردود على العملاء المحتملين.',
+  nadia: 'أهلاً، أنا نادية — الدعم. هجاوب المستخدمين وأجهز الأسئلة الشائعة وأصعّد أي مشكلة كبيرة.',
+  mona: 'أهلاً، أنا منى — القانوني والخصوصية. هجهز شروط الاستخدام وسياسة الخصوصية وأي التزامات على البيانات.',
+};
+
+const DAILY_PROMPT = `اكتب رسالة واحدة قصيرة لمصطفى: أهم ٣ حاجات جديدة في تطبيقات المراسلة والتقنيات. كل حاجة في سطر واحد: الخبر + مصدره (اسم أو رابط) + توصية واضحة (نضيفها للتطبيق / نستناها / مش مهمة). لو مفيش جديد فعلاً اكتب سطر واحد بس: "مفيش جديد النهاردة". متجيبش خبر قديم أو مصدر مش موثوق، ولو مش متأكد من حداثة حاجة قول إنها محتاجة تحقق.`;
+
+const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
+
+async function askCloudflare(system: string, msgs: { role: string; content: string }[], maxTokens = 500) {
+  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${CF_ACC}/ai/run/${CF_MODEL}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${CF_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'system', content: system }, ...msgs], max_tokens: maxTokens }),
+  });
+  const data = await res.json();
+  const text = data?.result?.response?.trim();
+  if (!res.ok || !text) throw new Error(`cf ${res.status}: ${JSON.stringify(data).slice(0, 200)}`);
+  return text;
+}
+
+async function askFallback(system: string, msgs: { role: string; content: string }[], maxTokens = 500) {
+  const res = await fetch(FALLBACK_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'openai', messages: [{ role: 'system', content: system }, ...msgs], max_tokens: maxTokens }),
+  });
+  const data = await res.json();
+  const text = data?.choices?.[0]?.message?.content?.trim();
+  if (!res.ok || !text) throw new Error(`fallback ${res.status}`);
+  return text;
+}
+
+async function ask(system: string, msgs: { role: string; content: string }[]) {
+  try { return await askCloudflare(system, msgs); }
+  catch (e) { console.error('cf failed', String(e)); return await askFallback(system, msgs); }
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== 'POST') return json({ error: 'method' }, 405);
+  if (HOOK_SECRET && req.headers.get('x-hook-secret') !== HOOK_SECRET) return json({ error: 'forbidden' }, 403);
+  let payload: any = {};
+  try { payload = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
+  const sb = createClient(SB_URL, SERVICE_KEY, { auth: { persistSession: false } });
+
+  const idOf = async (username: string) => (await sb.from('profiles').select('id').eq('username', username).maybeSingle()).data?.id;
+  const ownerId = await idOf('mostafa');
+
+  // welcome: every bot sends its intro to mostafa once
+  if (payload.task === 'welcome') {
+    const sent: string[] = [];
+    for (const [username, text] of Object.entries(WELCOME)) {
+      const botId = await idOf(username);
+      if (!botId || !ownerId) continue;
+      const conv = (await sb.rpc('create_dm_service', { p_user_a: ownerId, p_user_b: botId })).data;
+      const { data: existing } = await sb.from('messages').select('id').eq('conversation_id', conv).eq('sender_id', botId).limit(1);
+      if (existing && existing.length) continue;
+      await sb.from('messages').insert({ conversation_id: conv, sender_id: botId, kind: 'text', body: text });
+      sent.push(username);
+    }
+    return json({ ok: true, welcomed: sent });
+  }
+
+  // adam weekly digest
+  if (payload.task === 'adam_daily') {
+    const botId = await idOf('adam');
+    if (!botId || !ownerId) return json({ error: 'missing users' }, 500);
+    const conv = (await sb.rpc('create_dm_service', { p_user_a: ownerId, p_user_b: botId })).data;
+    const ok = (await sb.rpc('ai_cap_take_digest', { p_persona: 'adam' })).data;
+    if (!ok) return json({ skipped: 'cap' });
+    const text = await ask(PERSONAS.adam.system, [{ role: 'user', content: DAILY_PROMPT }]);
+    await sb.from('messages').insert({ conversation_id: conv, sender_id: botId, kind: 'text', body: text });
+    return json({ ok: true, digest: true });
+  }
+
+  const messageId = payload.message_id;
+  if (!messageId) return json({ error: 'message_id required' }, 400);
+  const { data: msg } = await sb.from('messages').select('*').eq('id', messageId).maybeSingle();
+  if (!msg) return json({ skipped: 'no message' });
+
+  const { data: profs } = await sb.from('profiles').select('id,username,display_name');
+  const byId = new Map((profs ?? []).map((p: any) => [p.id, p]));
+  const sender: any = byId.get(msg.sender_id);
+  if (sender && PERSONAS[sender.username]) return json({ skipped: 'bot is sender' });
+
+  const { data: targets } = await sb.rpc('bot_targets', { p_conv: msg.conversation_id, p_sender: msg.sender_id });
+  if (!targets || !targets.length) return json({ skipped: 'no enabled bots' });
+
+  const { data: recent } = await sb.from('messages').select('sender_id,kind,body,created_at')
+    .eq('conversation_id', msg.conversation_id).order('created_at', { ascending: false }).limit(12);
+  const rows = (recent ?? []).reverse();
+  const nameOf = (id: string) => (byId.get(id) as any)?.display_name ?? 'عضو';
+  const lastBody = msg.body || (msg.kind === 'image' ? '[صورة]' : msg.kind === 'audio' ? '[رسالة صوتية]' : '[ملف]');
+  const results: any[] = [];
+
+  for (const t of targets) {
+    const persona = PERSONAS[t.username];
+    if (!persona) continue;
+    const ok = (await sb.rpc('ai_cap_take', { p_persona: t.username, p_total: TOTAL_DAILY_CAP, p_per: PER_ACCOUNT_CAP })).data;
+    if (!ok) {
+      const capMsg = `وصلنا الحد اليومي للمفتاح المجاني (${TOTAL_DAILY_CAP} رسالة للفريق كله في اليوم). هرجع أرد بكرة بإذن الله.`;
+      const { data: last } = await sb.from('messages').select('body').eq('conversation_id', msg.conversation_id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+      if (last?.body !== capMsg) await sb.from('messages').insert({ conversation_id: msg.conversation_id, sender_id: t.user_id, kind: 'text', body: capMsg });
+      results.push({ persona: t.username, skipped: 'cap' });
+      continue;
+    }
+    const history = rows.filter((r: any) => r.body).slice(-8)
+      .map((r: any) => ({ role: r.sender_id === t.user_id ? 'assistant' : 'user', content: `${nameOf(r.sender_id)}: ${r.body}` }));
+    try {
+      const reply = await ask(persona.system, [...history, { role: 'user', content: `${nameOf(msg.sender_id)}: ${lastBody}` }]);
+      await sb.from('messages').insert({ conversation_id: msg.conversation_id, sender_id: t.user_id, kind: 'text', body: reply });
+      results.push({ persona: t.username, ok: true });
+    } catch (e) {
+      results.push({ persona: t.username, error: String(e).slice(0, 160) });
+    }
+  }
+  return json({ ok: true, results });
+});

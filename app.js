@@ -171,7 +171,7 @@ async function afterLogin() {
   showApp();
   await refreshConversations();
   subscribeRealtime();
-  if (!state.booted) { state.booted = true; askNotifications(); }
+  if (!state.booted) { state.booted = true; askNotifications(); startPresence(); }
 }
 
 function showAuth() {
@@ -259,6 +259,7 @@ async function openConversation(conv) {
   state.members = members || [];
   state.messages = msgs || [];
   renderChatHeader();
+  loadPresenceInfo();
   await loadReceipts(state.messages.map(m => m.id));
   await signAttachments(state.messages);
   renderMessages();
@@ -274,7 +275,8 @@ function renderChatHeader() {
     $('#chat-sub').textContent = state.members.length + ' أعضاء: ' + state.members.map(m => m.display_name || m.username).slice(0, 4).join('، ') + (state.members.length > 4 ? '…' : '');
     $('#chat-avatar').textContent = '👥';
   } else {
-    $('#chat-sub').textContent = others[0] ? '@' + others[0].username : '';
+    const peer = others[0];
+    $('#chat-sub').textContent = peer ? ('@' + peer.username + ' · ' + lastSeenText(peer.user_id)) : '';
     $('#chat-avatar').textContent = initials(others[0] ? (others[0].display_name || others[0].username) : '?');
   }
   $('#chat-avatar').style.background = colorFor(c.id);
@@ -678,6 +680,7 @@ $('#me-avatar').addEventListener('click', () => {
     el('label', { class: 'field', text: 'باسورد جديد' }, passInput),
     el('div', { class: 'row' }, save),
     el('div', { class: 'row' },
+      adminModalButton(),
       el('button', { class: 'ghost', text: 'عن التطبيق', onclick: aboutModal }),
       el('button', { class: 'ghost', text: 'خروج', onclick: async () => { await sb.auth.signOut(); location.reload(); } }))));
 });
@@ -703,6 +706,99 @@ $('#btn-back').addEventListener('click', () => {
   state.active = null;
   renderConversations();
 });
+
+
+/* ---------- presence (online / last seen) ---------- */
+const presence = { online: new Set(), channel: null, seen: {} };
+function startPresence() {
+  presence.channel = sb.channel('presence:lobby', { config: { presence: { key: state.me.id } } });
+  presence.channel
+    .on('presence', { event: 'sync' }, () => {
+      const st = presence.channel.presenceState();
+      presence.online = new Set(Object.keys(st || {}));
+      renderChatHeader(); renderConversations();
+    })
+    .subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') await presence.channel.track({ username: state.me.username, at: Date.now() });
+    });
+  const beat = () => { sb.rpc('touch_last_seen').then(() => {}, () => {}); };
+  beat(); setInterval(beat, 60000);
+}
+async function loadPresenceInfo() {
+  if (!state.active) return;
+  const { data } = await sb.rpc('member_presence', { p_conv: state.active.id });
+  presence.seen = {};
+  for (const r of (data || [])) presence.seen[r.user_id] = r.last_seen_at;
+  renderChatHeader();
+}
+function lastSeenText(uid) {
+  if (presence.online.has(uid)) return 'متصل الآن';
+  const iso = presence.seen[uid];
+  if (!iso) return 'آخر ظهور غير معروف';
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return 'آخر ظهور دلوقتي';
+  if (mins < 60) return `آخر ظهور قبل ${mins} دقيقة`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `آخر ظهور قبل ${hrs} ساعة`;
+  return 'آخر ظهور ' + fmtShort(iso);
+}
+
+/* ---------- admin panel ---------- */
+function adminModalButton() {
+  if (!state.me || !state.me.is_admin) return null;
+  return el('button', { class: 'ghost', text: 'لوحة الأدمن', onclick: () => { closeModal(); openAdmin(); } });
+}
+async function openAdmin() {
+  $('#admin-screen').classList.remove('hidden');
+  await loadAdmin();
+}
+$('#btn-admin-back').addEventListener('click', () => $('#admin-screen').classList.add('hidden'));
+
+async function loadAdmin() {
+  const [{ data: bots }, { data: usage }, { data: log }] = await Promise.all([
+    sb.rpc('admin_bots'), sb.rpc('admin_usage'), sb.rpc('admin_send_log', { p_limit: 60 })
+  ]);
+  const cap = 400, per = 30;
+  const total = Number(usage?.total || 0);
+  const card = $('#usage-card'); clear(card);
+  card.append(
+    el('div', { class: 'usage-row' }, el('span', { text: 'المزود' }), el('span', { text: 'Cloudflare Workers AI — خطة مجانية (10,000 Neurons/يوم)' })),
+    el('div', { class: 'usage-row' }, el('span', { text: 'سقف التطبيق اليومي' }), el('span', { text: cap + ' رسالة (حد أقصى ' + per + ' لكل حساب)' })),
+    el('div', { class: 'usage-row' }, el('span', { text: 'المستهلك النهاردة' }), el('span', { text: String(total) })),
+    el('div', { class: 'usage-row' }, el('span', { text: 'الفاضل' }), el('span', { text: String(Math.max(0, cap - total)) })),
+    el('div', { class: 'usage-row' }, el('span', { text: 'التجديد' }), el('span', { text: 'بكرة 12:00 ص بتوقيت القاهرة' }))
+  );
+  const list = $('#bot-list'); clear(list);
+  for (const b of (bots || [])) {
+    const online = presence.online.has(b.username) ? 'online' : '';
+    list.append(el('li', { class: 'bot-item' },
+      el('div', {},
+        el('div', { class: 'b-name' }, b.display_name, el('span', { class: 'presence-dot ' + (presence.online.size ? '' : '') })),
+        el('div', { class: 'b-role', text: b.role })),
+      el('div', { class: 'b-meta' },
+        el('div', { text: 'النهاردة: ' + b.sent_today }),
+        el('div', { text: b.enabled ? 'شغال' : 'موقوف' })),
+      el('button', {
+        class: 'switch' + (b.enabled ? ' on' : ''), title: b.enabled ? 'إيقاف' : 'تشغيل',
+        onclick: async (e) => {
+          const btn = e.currentTarget;
+          await sb.rpc('admin_set_bot', { p_username: b.username, p_enabled: !b.enabled });
+          await loadAdmin();
+        }
+      })
+    ));
+  }
+  const lg = $('#send-log'); clear(lg);
+  if (!log || !log.length) lg.append(el('li', { class: 'log-item', text: 'مفيش رسايل من البوتات لسه.' }));
+  for (const r of (log || [])) {
+    lg.append(el('li', { class: 'log-item' },
+      el('div', { class: 'l-top' }, el('span', { text: r.display_name }), el('span', { text: fmtShort(r.sent_at) })),
+      el('div', { text: (r.body || ('[' + r.kind + ']')).slice(0, 140) }),
+      el('div', { class: 'l-top' }, el('span', { text: r.conv_title }), el('span', { text: r.kind }))));
+  }
+}
+$('#btn-bots-all-off').addEventListener('click', async () => { await sb.rpc('admin_set_all_bots', { p_enabled: false }); await loadAdmin(); toast('كل البوتات اتوقفت'); });
+$('#btn-bots-all-on').addEventListener('click', async () => { await sb.rpc('admin_set_all_bots', { p_enabled: true }); await loadAdmin(); toast('كل البوتات اشتغلت'); });
 
 /* ---------- pwa ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
