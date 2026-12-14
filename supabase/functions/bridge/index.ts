@@ -11,6 +11,7 @@ const OWNER = 'mostafa';
 const AGENT_USER = 'nour.bm';
 const MAX_BODY = 4000;
 const MAX_ROWS = 200;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const json = (b: unknown, s = 200) =>
   new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
@@ -48,6 +49,14 @@ Deno.serve(async (req) => {
       if (isNaN(d.getTime())) return json({ error: 'bad since (use ISO 8601)' }, 400);
       since = d.toISOString();
     }
+    const afterId = (url.searchParams.get('after_id') ?? '').trim();
+    if (afterId) {
+      if (!UUID_RE.test(afterId)) return json({ error: 'bad after_id (uuid)' }, 400);
+      const { data: anchor } = await sb.from('messages')
+        .select('id,created_at,conversation_id').eq('id', afterId).maybeSingle();
+      if (!anchor || anchor.conversation_id !== conv) return json({ error: 'unknown after_id' }, 400);
+      if (!since || new Date(anchor.created_at) > new Date(since)) since = anchor.created_at;
+    }
     let q = sb.from('messages')
       .select('id,created_at,body,kind')
       .eq('conversation_id', conv)
@@ -62,6 +71,7 @@ Deno.serve(async (req) => {
       ok: true,
       conversation_id: conv,
       count: rows.length,
+      after_id: rows.length ? rows[rows.length - 1].id : (afterId || null),
       messages: rows.map((m: any) => ({ id: m.id, ts: m.created_at, body: m.body ?? '' })),
     });
   }
