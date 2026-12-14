@@ -179,3 +179,32 @@ input,textarea{font-family:inherit;font-size:16px}
 .switch.on::after{inset-inline-start:23px}
 .log-item{background:var(--panel);border-radius:12px;padding:9px 12px;box-shadow:var(--shadow);font-size:13px}
 .log-item .l-top{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:3px}
+
+/* ================= mobile hardening (0.4.1) ================= */
+html,body{max-width:100%;overflow-x:hidden}
+*,*::before,*::after{box-sizing:border-box;min-width:0}
+#screen-app{width:100%;max-width:100%;overflow:hidden}
+#chat{min-width:0}
+.messages{width:100%;overflow-x:hidden;overflow-y:auto}
+.msg{max-width:min(78%,560px);word-break:break-word;overflow-wrap:anywhere;white-space:normal}
+.msg .body{word-break:break-word;overflow-wrap:anywhere}
+.msg img.att{width:auto;max-width:100%;height:auto;object-fit:contain}
+.msg audio{max-width:100%}
+.file-card{max-width:100%}
+.file-card .fname{max-width:min(190px,48vw)}
+.composer{max-width:100%}
+.composer textarea{min-width:0;width:100%}
+.auth-wrap,.modal,.admin-body,.bot-item,.log-item{max-width:100%}
+.conv-item,.conv-main,.conv-top,.chat-title-wrap{min-width:0}
+@media (max-width:820px){
+  #screen-app{display:block;height:100dvh;position:relative;overflow:hidden}
+  #sidebar{height:100dvh;width:100%;display:flex}
+  #chat{position:static;inset:auto;transform:none;display:none;height:100dvh;width:100%;flex-direction:column}
+  body.chat-open #chat{display:flex;transform:none}
+  body.chat-open #sidebar{display:none}
+  #btn-back{display:grid;place-items:center}
+  .messages{padding:10px 8px 4px}
+  .composer{padding:8px}
+  .msg{max-width:84%}
+  .admin-head,.admin-body{padding:10px}
+}
