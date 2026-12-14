@@ -256,3 +256,6 @@ html,body{max-width:100%;overflow-x:hidden}
 .lp-site{font-size:10.5px;color:#8a9a99}
 .lp-title{font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lp-desc{font-size:11.5px;color:#5b6b6a;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* delete conversation (0.7.1) */
+.ghost.danger{color:var(--danger);border-color:var(--danger)}

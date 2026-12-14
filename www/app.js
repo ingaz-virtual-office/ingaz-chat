@@ -561,6 +561,41 @@ function inviteSection() {
   return box;
 }
 
+/* ---------- delete conversation (0.7.1) ---------- */
+function openDeleteConvDialog(c) {
+  const run = async (forEveryone) => {
+    const { error } = await sb.rpc('delete_conversation', { p_conv: c.id, p_for_everyone: forEveryone });
+    if (error) { toast('مش قادر أحذف: ' + (error.message || ''), true); return; }
+    closeModal();
+    if (state.active && state.active.id === c.id) {
+      state.active = null;
+      state.messages = []; state.receipts = {}; state.members = []; state.reactions = {}; state.typing = {};
+      document.body.classList.remove('chat-open');
+      clear($('#messages'));
+      renderChatHeader();
+    }
+    await refreshConversations();
+    toast(forEveryone ? 'اتحذفت للطرفين' : 'اتشالت من عندك');
+  };
+  const confirmScreen = (forEveryone) => {
+    openModal(el('div', {},
+      el('h2', { text: forEveryone ? 'تأكيد الحذف للطرفين' : 'تأكيد الحذف عندك' }),
+      el('p', { class: 'sub', text: convLabel(c) }),
+      el('p', { class: 'sub', text: forEveryone
+        ? 'المحادثة ورسائلها هتختفي عند الطرفين، ومش هينفع ترجع. الخطوة دي مش قابلة للتراجع.'
+        : 'المحادثة هتختفي من قائمتك بس، وترجع تظهر لو وصلت رسالة جديدة.' }),
+      el('div', { class: 'row' }, el('button', { class: 'ghost danger', text: forEveryone ? '🗑 أيوه، احذف للطرفين' : '🙈 أيوه، احذف عندي',
+        onclick: () => run(forEveryone) })),
+      el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'رجوع', onclick: () => openDeleteConvDialog(c) }))));
+  };
+  openModal(el('div', {},
+    el('h2', { text: 'حذف المحادثة' }),
+    el('p', { class: 'sub', text: convLabel(c) }),
+    el('div', { class: 'row' }, el('button', { class: 'ghost', text: '🙈 حذف عندي بس', onclick: () => confirmScreen(false) })),
+    el('div', { class: 'row' }, el('button', { class: 'ghost danger', text: '🗑 حذف للطرفين', onclick: () => confirmScreen(true) })),
+    el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'إلغاء', onclick: closeModal }))));
+}
+
 function openConvSheet(c) {
   const muted = c.muted_until && new Date(c.muted_until) > new Date();
   const pinned = !!c.pinned_at;
@@ -580,6 +615,8 @@ function openConvSheet(c) {
       onclick: () => act(() => sb.rpc('conv_archive', { p_conv: c.id, p_archived: !archived }), archived ? 'رجع من الأرشيف' : 'اتأرشف') })),
     el('div', { class: 'row' }, el('button', { class: 'ghost', text: '🔵 تعليم كغير مقروء',
       onclick: () => act(() => sb.rpc('conv_mark_unread', { p_conv: c.id }), 'اتعلم كغير مقروء') })),
+    el('div', { class: 'row' }, el('button', { class: 'ghost danger', text: '🗑 حذف المحادثة',
+      onclick: () => openDeleteConvDialog(c) })),
     el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'إغلاق', onclick: closeModal }))));
 }
 
