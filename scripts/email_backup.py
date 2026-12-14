@@ -45,7 +45,7 @@ body = {
 req = urllib.request.Request(
     "https://api.resend.com/emails",
     data=json.dumps(body).encode(),
-    headers={"Authorization": f"Bearer {KEY}", "Content-Type": "application/json"},
+    headers={"Authorization": f"Bearer {KEY}", "Content-Type": "application/json", "User-Agent": "ingaz-backup/1.0"},
     method="POST",
 )
 try:
