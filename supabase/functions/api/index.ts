@@ -1,6 +1,9 @@
 // INGAZ Chat - agent API authenticated with a per-user API key (hash stored only).
 // GET  /api/messages?after_id=<uuid>&since=<iso>  -> new messages FROM mostafa to the key owner
 // POST /api/reply {body}                          -> send a message as the key owner
+// GET  /api/state?key=<k>                         -> one state row of the key owner ({ok,key,value})
+// GET  /api/state                                 -> all state rows of the key owner
+// POST /api/state {key, value}                    -> upsert one state row (jsonb value)
 // Header: Authorization: Bearer ingaz_...   (or x-api-key)
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 
@@ -42,6 +45,49 @@ Deno.serve(async (req) => {
   const { data: owner } = await sb.from('profiles').select('id,username').eq('username', OWNER).maybeSingle();
   if (!me || !owner) return json({ error: 'account not found' }, 401);
   if (me.id === owner.id) return json({ error: 'keys are for agent accounts, not the owner' }, 403);
+
+  // ---- agent state: persistent key/value rows scoped to the key owner ----
+  if (path === '/state') {
+    await sb.from('api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', row.id);
+    const askedUser = (url.searchParams.get('user_id') ?? '').trim();
+    if (askedUser && askedUser !== me.id) {
+      return json({ error: 'this api key does not own that state' }, 401);
+    }
+    if (req.method === 'GET') {
+      const key = (url.searchParams.get('key') ?? '').trim();
+      if (key) {
+        if (key.length > 200) return json({ error: 'key too long (max 200)' }, 400);
+        const { data, error } = await sb.from('agent_state')
+          .select('key,value,updated_at').eq('user_id', me.id).eq('key', key).maybeSingle();
+        if (error) return json({ error: error.message }, 500);
+        return json({ ok: true, key, value: data ? data.value : null, updated_at: data?.updated_at ?? null });
+      }
+      const { data, error } = await sb.from('agent_state')
+        .select('key,value,updated_at').eq('user_id', me.id).order('key');
+      if (error) return json({ error: error.message }, 500);
+      return json({ ok: true, account: me.username, count: data?.length ?? 0, rows: data ?? [] });
+    }
+    if (req.method === 'POST') {
+      let payload: any = {};
+      try { payload = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
+      const bodyUser = String(payload.user_id ?? '').trim();
+      if (bodyUser && bodyUser !== me.id) {
+        return json({ error: 'this api key does not own that state' }, 401);
+      }
+      const key = String(payload.key ?? '').trim();
+      if (!key) return json({ error: 'key required' }, 400);
+      if (key.length > 200) return json({ error: 'key too long (max 200)' }, 400);
+      if (!('value' in payload)) return json({ error: 'value required' }, 400);
+      const value = payload.value ?? null;
+      if (JSON.stringify(value).length > 100000) return json({ error: 'value too large (max 100KB)' }, 400);
+      const { data, error } = await sb.from('agent_state')
+        .upsert({ user_id: me.id, key, value, updated_at: new Date().toISOString() }, { onConflict: 'user_id,key' })
+        .select('key,value,updated_at').single();
+      if (error) return json({ error: error.message }, 500);
+      return json({ ok: true, account: me.username, key: data.key, value: data.value, updated_at: data.updated_at });
+    }
+    return json({ error: 'method not allowed' }, 405);
+  }
 
   const conv = (await sb.rpc('create_dm_service', { p_user_a: owner.id, p_user_b: me.id })).data;
   if (!conv) return json({ error: 'conversation missing' }, 500);
