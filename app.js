@@ -270,6 +270,30 @@ async function openConversation(conv) {
   markDeliveredAndRead();
 }
 
+/* re-fetch the open conversation (covers messages missed while the realtime socket was down) */
+let lastResync = 0;
+async function resyncActive(force) {
+  if (!state.active) return;
+  const now = Date.now();
+  if (!force && now - lastResync < 4000) return;
+  lastResync = now;
+  const conv = state.active;
+  const { data: msgs, error } = await sb.from('messages').select('*')
+    .eq('conversation_id', conv.id).order('created_at', { ascending: true }).limit(300);
+  if (error || !state.active || state.active.id !== conv.id) return;
+  const known = new Set(state.messages.map(m => m.id));
+  const fresh = (msgs || []).filter(m => !known.has(m.id));
+  const changed = (msgs || []).length !== state.messages.length || fresh.length > 0;
+  if (!changed) return;
+  state.messages = msgs || [];
+  await loadReceipts(state.messages.map(m => m.id));
+  await signAttachments(state.messages);
+  renderMessages();
+  scrollBottom();
+  if (fresh.length) markDeliveredAndRead();
+  refreshConversations();
+}
+
 function renderChatHeader() {
   const c = state.active; if (!c) return;
   $('#chat-title').textContent = convLabel(c);
@@ -565,7 +589,13 @@ function subscribeRealtime() {
       }
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, () => { refreshConversations(); })
-    .subscribe();
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') { resyncActive(true); refreshConversations(); }
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        state.channel = null;
+        setTimeout(() => { state.channel = null; subscribeRealtime(); }, 3000);
+      }
+    });
 }
 
 function askNotifications() {
@@ -840,6 +870,11 @@ $('#btn-bots-all-on').addEventListener('click', async () => { await sb.rpc('admi
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
+
+/* ---------- resync on focus / visibility / reconnect ---------- */
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resyncActive(); });
+window.addEventListener('focus', () => { resyncActive(); });
+window.addEventListener('online', () => { resyncActive(true); });
 
 /* ---------- boot ---------- */
 (async function init() {
