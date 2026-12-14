@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 
 REF = os.environ.get("SB_REF", "wcydnnqmtbtouwcperwd")
@@ -45,6 +46,13 @@ def dump_table(fh, table):
         )
         try:
             rows = query(sql)
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403, 404):
+                raise SystemExit(
+                    f"fatal: management API error {e.code} on {table} - SB_MGMT_TOKEN or SB_REF is wrong"
+                )
+            print(f"skip {table}: {e}", file=sys.stderr)
+            return 0
         except Exception as e:  # table may not exist yet
             print(f"skip {table}: {e}", file=sys.stderr)
             return 0
@@ -69,6 +77,8 @@ def main():
         for t in TABLES:
             counts[t] = dump_table(fh, t)
         fh.write(json.dumps({"table": "_manifest", "row": {"taken_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "counts": counts}}, ensure_ascii=False) + "\n")
+    if sum(counts.values()) == 0:
+        raise SystemExit("fatal: backup produced 0 rows - refusing to publish an empty backup")
     print(json.dumps({"file": OUT, "counts": counts}))
 
 
