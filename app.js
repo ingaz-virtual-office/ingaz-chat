@@ -506,6 +506,7 @@ function subscribeRealtime() {
           markDeliveredAndRead();
         }
       } else {
+        try { await sb.rpc('mark_delivered', { p_conv: m.conversation_id }); } catch (e) {}
         await refreshConversations();
         const conv = state.convs.find(c => c.id === m.conversation_id);
         if (conv) {
