@@ -743,6 +743,7 @@ $('#me-avatar').addEventListener('click', () => {
     el('label', { class: 'field', text: 'باسورد جديد' }, passInput),
     el('div', { class: 'row' }, save),
     el('div', { class: 'row' },
+      el('button', { class: 'ghost', text: 'مفاتيح API', onclick: apiKeysModal }),
       adminModalButton(),
       el('button', { class: 'ghost', text: 'عن التطبيق', onclick: aboutModal }),
       el('button', { class: 'ghost', text: 'خروج', onclick: async () => { try { localStorage.removeItem('ingaz-seen-user'); } catch (e) {} await sb.auth.signOut(); location.reload(); } }))));
@@ -804,6 +805,63 @@ function lastSeenText(uid) {
   const hrs = Math.round(mins / 60);
   if (hrs < 24) return `آخر ظهور قبل ${hrs} ساعة`;
   return 'آخر ظهور ' + fmtShort(iso);
+}
+
+/* ---------- API keys (agents) ---------- */
+function apiKeysModal() {
+  const listBox = el('div', {});
+  const nameInput = el('input', { type: 'text', placeholder: 'اسم المفتاح (مثلاً: وكيل نور)' });
+  const created = el('div', {});
+
+  async function load() {
+    clear(listBox);
+    const { data, error } = await sb.rpc('api_key_list');
+    if (error) { listBox.append(el('p', { class: 'sub', text: 'مش قادر أجيب المفاتيح: ' + error.message })); return; }
+    if (!data || !data.length) { listBox.append(el('p', { class: 'sub', text: 'مفيش مفاتيح لسه — اعمل واحد من تحت.' })); return; }
+    for (const k of data) {
+      const state = k.revoked_at ? 'ملغي' : (k.last_used_at ? 'آخر استخدام: ' + fmtTime(k.last_used_at) : 'لسه ما استُخدمش');
+      listBox.append(el('div', { class: 'kv' }, el('span', { text: k.name }), el('span', { text: state })));
+      listBox.append(el('div', { class: 'fsize', text: 'اتعمل: ' + fmtTime(k.created_at) }));
+      if (!k.revoked_at) {
+        listBox.append(el('div', { class: 'row' }, el('button', { class: 'ghost sm', text: 'إلغاء المفتاح', onclick: async () => {
+          const { error } = await sb.rpc('api_key_revoke', { p_id: k.id });
+          if (error) { toast(error.message, true); return; }
+          toast('المفتاح اتلغى'); load();
+        } })));
+      }
+    }
+  }
+
+  const createBtn = el('button', { class: 'primary', text: 'إنشاء مفتاح', onclick: async () => {
+    createBtn.disabled = true;
+    const { data, error } = await sb.rpc('api_key_create', { p_name: nameInput.value.trim() || 'API key' });
+    createBtn.disabled = false;
+    if (error) { toast('مش قادر أعمل مفتاح: ' + error.message, true); return; }
+    const row = Array.isArray(data) ? data[0] : data;
+    const key = row && row.api_key;
+    clear(created);
+    if (key) {
+      const inp = el('input', { type: 'text', readonly: 'readonly', value: key });
+      created.append(el('p', { class: 'sub', text: '⚠️ المفتاح ده هيظهر مرة واحدة بس — انسخه دلوقتي.' }));
+      created.append(inp);
+      created.append(el('div', { class: 'row' }, el('button', { class: 'ghost sm', text: 'نسخ', onclick: () => {
+        inp.select(); try { document.execCommand('copy'); toast('اتنسخ'); } catch (e) { toast('انسخه بإيدك', true); }
+      } })));
+    }
+    nameInput.value = '';
+    load();
+  } });
+
+  openModal(el('div', {},
+    el('h2', { text: 'مفاتيح API' }),
+    el('p', { class: 'sub', text: 'كل مفتاح بيربط وكيل خارجي بحسابك. المفتاح بيتخزن مشفّر (hash) ومش بيظهر تاني بعد الإنشاء.' }),
+    listBox,
+    el('div', { style: 'height:10px' }),
+    el('label', { class: 'field', text: 'مفتاح جديد' }, nameInput),
+    el('div', { class: 'row' }, createBtn),
+    created,
+    el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'إغلاق', onclick: closeModal }))));
+  load();
 }
 
 /* ---------- admin panel ---------- */
