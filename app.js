@@ -432,10 +432,18 @@ $('#file-input').addEventListener('change', async (e) => {
   for (const f of files) await uploadFile(f);
 });
 
+function kindFor(file) {
+  const t = String(file.type || '').toLowerCase();
+  const n = String(file.name || '').toLowerCase();
+  if (t.startsWith('image/')) return 'image';
+  if (t.startsWith('audio/') || /\.(webm|ogg|opus|mp3|m4a|wav|aac)$/.test(n)) return 'audio';
+  return 'file';
+}
+
 async function uploadFile(file) {
   if (!state.active) { toast('اختار محادثة الأول', true); return; }
   if (file.size > 25 * 1024 * 1024) { toast('الحد الأقصى 25 ميجا للملف', true); return; }
-  const kind = file.type.startsWith('image/') ? 'image' : (file.type.startsWith('audio/') ? 'audio' : 'file');
+  const kind = kindFor(file);
   const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'bin';
   const path = `${state.active.id}/${crypto.randomUUID()}.${ext}`;
   toast('بيرفع…');
