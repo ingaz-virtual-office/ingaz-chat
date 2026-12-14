@@ -64,13 +64,21 @@ Deno.serve(async (req) => {
       if (!anchor || anchor.conversation_id !== conv) return json({ error: 'unknown after_id' }, 400);
       if (!since || new Date(anchor.created_at) > new Date(since)) since = anchor.created_at;
     }
-    let q = sb.from('messages').select('id,created_at,body')
-      .eq('conversation_id', conv).eq('sender_id', owner.id)
-      .order('created_at', { ascending: true }).limit(MAX_ROWS);
-    if (since) q = q.gt('created_at', since);
-    const { data, error } = await q;
-    if (error) return json({ error: error.message }, 500);
-    const rows = data ?? [];
+    // optional long-poll: ?wait=<seconds up to 25> returns as soon as a new message exists
+    const waitSec = Math.min(Math.max(parseInt(url.searchParams.get('wait') ?? '0', 10) || 0, 0), 25);
+    const deadline = Date.now() + waitSec * 1000;
+    let rows: any[] = [];
+    while (true) {
+      let q = sb.from('messages').select('id,created_at,body')
+        .eq('conversation_id', conv).eq('sender_id', owner.id)
+        .order('created_at', { ascending: true }).limit(MAX_ROWS);
+      if (since) q = q.gt('created_at', since);
+      const { data, error } = await q;
+      if (error) return json({ error: error.message }, 500);
+      rows = data ?? [];
+      if (rows.length || Date.now() >= deadline) break;
+      await new Promise(r => setTimeout(r, 1500));
+    }
     return json({
       ok: true,
       account: me.username,
