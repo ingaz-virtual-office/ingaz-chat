@@ -168,16 +168,19 @@ async function afterLogin() {
     prof = ins.data;
   }
   state.me = prof || { id: user.id, username: (user.email || '').split('@')[0], display_name: (user.email || '').split('@')[0] };
+  try { localStorage.setItem('ingaz-seen-user', state.me.username || '1'); } catch (e) {}
   showApp();
   await refreshConversations();
   subscribeRealtime();
   if (!state.booted) { state.booted = true; askNotifications(); startPresence(); }
 }
 
-function showAuth() {
+function showAuth(msg) {
   $('#screen-app').classList.add('hidden');
   $('#screen-auth').classList.remove('hidden');
   document.title = 'إنجاز شات';
+  const err = $('#login-error');
+  if (err) err.textContent = msg || '';
 }
 function showApp() {
   $('#screen-auth').classList.add('hidden');
@@ -682,7 +685,7 @@ $('#me-avatar').addEventListener('click', () => {
     el('div', { class: 'row' },
       adminModalButton(),
       el('button', { class: 'ghost', text: 'عن التطبيق', onclick: aboutModal }),
-      el('button', { class: 'ghost', text: 'خروج', onclick: async () => { await sb.auth.signOut(); location.reload(); } }))));
+      el('button', { class: 'ghost', text: 'خروج', onclick: async () => { try { localStorage.removeItem('ingaz-seen-user'); } catch (e) {} await sb.auth.signOut(); location.reload(); } }))));
 });
 
 $('#link-about').addEventListener('click', aboutModal);
@@ -811,7 +814,13 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 /* ---------- boot ---------- */
 (async function init() {
   const { data: { session } } = await sb.auth.getSession();
-  if (session) await afterLogin(); else showAuth();
+  if (session) { await afterLogin(); return; }
+  let seen = null;
+  try { seen = localStorage.getItem('ingaz-seen-user'); } catch (e) {}
+  showAuth(seen ? 'انتهت الجلسة — سجّل دخول تاني' : '');
+  sb.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_OUT' && state.me) { state.me = null; showAuth('انتهت الجلسة — سجّل دخول تاني'); }
+  });
 })();
 
 })();
