@@ -12,7 +12,7 @@ import time
 import urllib.error
 import urllib.request
 
-REF = os.environ.get("SB_REF", "wcydnnqmtbtouwcperwd")
+REF = os.environ.get("SB_REF") or "wcydnnqmtbtouwcperwd"
 TOKEN = os.environ["SB_MGMT_TOKEN"]
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/backup.jsonl.gz"
 
