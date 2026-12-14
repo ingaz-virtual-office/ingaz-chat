@@ -11,7 +11,12 @@ const MAX_BODY = 4000;
 const MAX_ROWS = 200;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'authorization, x-api-key, content-type',
+};
+const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json', ...CORS } });
 
 async function sha256hex(t: string) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
@@ -19,6 +24,7 @@ async function sha256hex(t: string) {
 }
 
 Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   const url = new URL(req.url);
   const path = (url.pathname.replace(/^.*\/api/, '') || '/').replace(/\/+$/, '') || '/';
 
