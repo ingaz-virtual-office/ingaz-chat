@@ -1,0 +1,46 @@
+# استرجاع نسخة احتياطية — INGAZ Chat
+
+النسخ بتتعمل تلقائيًا كل يوم **03:00 UTC (05:00 القاهرة)** بطريقتين:
+
+1. **GitHub** — ملف مشفّر (AES-256) في الـartifact `db-backup-<run_id>` (محفوظ 30 يوم) + نسخة في الريبو الخاص
+   `ingaz-virtual-office/ingaz-chat-backups/daily/backup-YYYYMMDD.jsonl.gz.enc` (آخر 30 يوم).
+2. **Google Drive** — فولدر «Ingaz Chat Backups» على حساب moustafashehata535@gmail.com، ملف `ingaz-backup-YYYYMMDD.jsonl.gz` غير مشفّر (آخر 30 يوم).
+
+المحتوى: ملف gzip فيه سطر JSON لكل صف: `{"table": "messages", "row": {...}}`، وآخر سطر `_manifest` فيه عدد صفوف كل جدول ووقت النسخ.
+
+## استرجاع من GitHub (نسخة مشفّرة)
+
+```bash
+# 1) نزّل الملف من الـartifact أو من الريبو الخاص
+gh run download <run_id> -n db-backup-<run_id> -R ingaz-virtual-office/ingaz-chat
+#    أو
+git clone https://github.com/ingaz-virtual-office/ingaz-chat-backups && ls daily/
+
+# 2) فك التشفير (الباسفريز في الخزنة: «Ingaz Chat - DB backup passphrase»)
+openssl enc -d -aes-256-cbc -pbkdf2 -in backup-YYYYMMDD.jsonl.gz.enc -out backup.jsonl.gz -pass env:PASSPHRASE
+
+# 3) فك الضغط
+gunzip -k backup.jsonl.gz     # -> backup.jsonl
+```
+
+## استرجاع من Google Drive
+
+نزّل `ingaz-backup-YYYYMMDD.jsonl.gz` من الفولدر وفك الضغط فقط (مش مشفّر):
+```bash
+gunzip -k ingaz-backup-YYYYMMDD.jsonl.gz
+```
+
+## إعادة البيانات لقاعدة البيانات
+
+البيانات بترجع عبر الـManagement API (service token) جدول جدول، بالترتيب ده (عشان المفاتيح الأجنبية):
+
+`profiles → conversations → conversation_members → messages → message_receipts → message_reactions → bots → api_keys → push_subscriptions → fcm_tokens → invites → link_previews → ai_usage → bot_tests`
+
+سكربت جاهز:
+```bash
+SB_MGMT_TOKEN=... python3 scripts/restore.py backup.jsonl          # يستعيد كل حاجة
+SB_MGMT_TOKEN=... python3 scripts/restore.py backup.jsonl messages # يستعيد جدول واحد
+```
+السكربت بيبني `insert ... on conflict do nothing` لكل صف، فإعادة التشغيل آمنة ومش بتعمل تكرار.
+
+> ملاحظة: الحسابات نفسها (auth.users) مش بتتحفظ في النسخة دي لأنها في مخطط auth. لو محتاج ترجع المستخدمين كمان، بيتعملوا من جديد من ملف `schema.sql` + إعادة إنشاء الحسابات، أو من نسخة `pg_dump` كاملة (خطة مدفوعة في Supabase).
