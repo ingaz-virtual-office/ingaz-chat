@@ -1,5 +1,5 @@
 /* Ingaz Chat service worker - shell cache + network-first */
-const CACHE = 'ingaz-chat-v0.1.0-2';
+const CACHE = 'ingaz-chat-v0.1.0-3';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'vendor/supabase.js', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -14,7 +14,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request).then((res) => {
+    fetch(e.request, { cache: 'no-store' }).then((res) => {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
       return res;
