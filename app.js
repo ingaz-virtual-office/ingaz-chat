@@ -17,7 +17,8 @@ const sb = window.supabase.createClient(CFG.url, CFG.anonKey, {
 
 const state = {
   me: null, convs: [], active: null, messages: [], receipts: {},
-  members: [], signed: {}, channel: null, rec: null, recTimer: null, booted: false
+  members: [], signed: {}, channel: null, rec: null, recTimer: null, booted: false,
+  reactions: {}, replyTo: null, typing: {}, typeChannel: null, lastTypingSent: 0
 };
 
 /* ---------- tiny DOM helpers ---------- */
@@ -150,6 +151,7 @@ $('#form-signup').addEventListener('submit', async (e) => {
     if (!data.session) { err.textContent = 'الحساب اتعمل بس محتاج تأكيد — كلّم الدعم'; return; }
     $('#su-password').value = '';
     await afterLogin();
+    await openConvFromUrl();
     toast('أهلاً ' + (name || uname) + ' 👋');
   } finally { btn.disabled = false; btn.textContent = 'إنشاء الحساب'; }
 });
@@ -173,6 +175,7 @@ async function afterLogin() {
   await refreshConversations();
   subscribeRealtime();
   if (!state.booted) { state.booted = true; askNotifications(); startPresence(); }
+  setTimeout(ensurePush, 1500);
 }
 
 function showAuth(msg) {
@@ -249,6 +252,7 @@ function updateTitle() {
 async function openConversation(conv) {
   state.active = conv;
   state.messages = []; state.receipts = {}; state.members = []; state.signed = {};
+  state.reactions = {}; state.typing = {}; clearReply();
   document.body.classList.add('chat-open', 'has-chat');
   clear($('#messages'));
   renderChatHeader();
@@ -265,9 +269,22 @@ async function openConversation(conv) {
   loadPresenceInfo();
   await loadReceipts(state.messages.map(m => m.id));
   await signAttachments(state.messages);
+  await loadReactions(state.messages.map(m => m.id));
   renderMessages();
   scrollBottom(true);
   markDeliveredAndRead();
+  startTypingChannel();
+}
+
+async function loadReactions(ids) {
+  if (!ids || !ids.length) return;
+  const { data, error } = await sb.from('message_reactions').select('message_id,user_id,emoji').in('message_id', ids);
+  if (error) { console.warn('reactions', error); return; }
+  state.reactions = {};
+  for (const r of data || []) {
+    const map = state.reactions[r.message_id] = state.reactions[r.message_id] || {};
+    (map[r.emoji] = map[r.emoji] || []).push(r.user_id);
+  }
 }
 
 /* re-fetch the open conversation (covers messages missed while the realtime socket was down) */
@@ -371,7 +388,26 @@ function messageNode(m) {
       node.append(a);
     }
   }
+  if (m.reply_to) {
+    const target = state.messages.find(x => x.id === m.reply_to);
+    const who = target ? (target.sender_id === state.me.id ? 'أنت' : senderName(target.sender_id)) : 'رسالة';
+    const txt = target ? (target.body || (target.kind === 'image' ? '📷 صورة' : target.kind === 'audio' ? '🎙 صوت' : '📄 ملف')) : '…';
+    node.append(el('div', { class: 'quote' },
+      el('div', { class: 'qwho', text: who }),
+      el('div', { class: 'qtext', text: String(txt).slice(0, 120) })));
+  }
   if (m.body) node.append(el('div', { class: 'body', text: m.body }));
+  const reacts = state.reactions[m.id] || {};
+  const emojis = Object.keys(reacts);
+  if (emojis.length) {
+    const bar = el('div', { class: 'reacts' });
+    for (const e of emojis) {
+      const mine = (reacts[e] || []).includes(state.me.id);
+      bar.append(el('button', { class: 'react' + (mine ? ' mine' : ''), type: 'button', text: e + ' ' + reacts[e].length,
+        onclick: (ev) => { ev.stopPropagation(); toggleReaction(m, e); } }));
+    }
+    node.append(bar);
+  }
 
   const t = tickState(m);
   const meta = el('div', { class: 'meta' }, el('span', { text: fmtTime(m.created_at) }));
@@ -381,14 +417,124 @@ function messageNode(m) {
     const del = el('button', { class: 'msg-del', type: 'button', title: 'حذف الرسالة', text: '🗑' });
     del.addEventListener('click', (e) => { e.stopPropagation(); deleteMessage(m); });
     node.append(del);
-    let holdTimer = null;
-    const cancel = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } };
-    node.addEventListener('touchstart', () => { cancel(); holdTimer = setTimeout(() => { holdTimer = null; deleteMessage(m); }, 600); }, { passive: true });
-    node.addEventListener('touchend', cancel);
-    node.addEventListener('touchmove', cancel);
-    node.addEventListener('contextmenu', (e) => { e.preventDefault(); deleteMessage(m); });
   }
+  let holdTimer = null;
+  const cancel = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } };
+  node.addEventListener('touchstart', () => { cancel(); holdTimer = setTimeout(() => { holdTimer = null; openMessageSheet(m); }, 500); }, { passive: true });
+  node.addEventListener('touchend', cancel);
+  node.addEventListener('touchmove', cancel);
+  node.addEventListener('contextmenu', (e) => { e.preventDefault(); openMessageSheet(m); });
   return node;
+}
+
+const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+function openMessageSheet(m) {
+  const own = m.sender_id === state.me.id;
+  const row = el('div', { class: 'react-pick' });
+  for (const e of REACTIONS) row.append(el('button', { class: 'react-btn', type: 'button', text: e, onclick: () => { closeModal(); toggleReaction(m, e); } }));
+  openModal(el('div', {},
+    el('h2', { text: 'الرسالة' }),
+    el('p', { class: 'sub', text: String(m.body || '').slice(0, 120) || 'مرفق' }),
+    row,
+    el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'رد باقتباس', onclick: () => { closeModal(); setReplyTo(m); } })),
+    own ? el('div', { class: 'row' }, el('button', { class: 'ghost', text: '🗑 حذف', onclick: () => { closeModal(); deleteMessage(m); } })) : null,
+    el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'إغلاق', onclick: closeModal }))));
+}
+
+async function toggleReaction(m, emoji) {
+  const mine = ((state.reactions[m.id] || {})[emoji] || []).includes(state.me.id);
+  if (mine) {
+    const { error } = await sb.from('message_reactions').delete().eq('message_id', m.id).eq('user_id', state.me.id);
+    if (error) { toast(error.message, true); return; }
+    applyReaction(m.id, emoji, state.me.id, false);
+  } else {
+    const { error } = await sb.from('message_reactions').upsert({ message_id: m.id, user_id: state.me.id, emoji });
+    if (error) { toast(error.message, true); return; }
+    applyReaction(m.id, emoji, state.me.id, true);
+  }
+}
+
+function applyReaction(mid, emoji, uid, add) {
+  const map = state.reactions[mid] = state.reactions[mid] || {};
+  const list = map[emoji] = map[emoji] || [];
+  const i = list.indexOf(uid);
+  if (add && i < 0) list.push(uid);
+  if (!add && i >= 0) list.splice(i, 1);
+  if (!list.length) delete map[emoji];
+  const m = state.messages.find(x => x.id === mid);
+  const node = document.querySelector('[data-mid="' + mid + '"]');
+  if (m && node) node.replaceWith(messageNode(m));
+}
+
+/* ---------- reply + typing ---------- */
+function setReplyTo(m) {
+  state.replyTo = m;
+  const bar = $('#reply-bar');
+  if (!bar) return;
+  bar.classList.remove('hidden');
+  $('#reply-to-name').textContent = m.sender_id === state.me.id ? 'نفسك' : senderName(m.sender_id);
+  $('#reply-to-text').textContent = String(m.body || (m.kind === 'image' ? '📷 صورة' : m.kind === 'audio' ? '🎙 صوت' : '📄 ملف')).slice(0, 90);
+  $('#msg-input').focus();
+}
+function clearReply() {
+  state.replyTo = null;
+  const bar = $('#reply-bar'); if (bar) bar.classList.add('hidden');
+}
+function startTypingChannel() {
+  if (state.typeChannel) { try { sb.removeChannel(state.typeChannel); } catch (e) {} state.typeChannel = null; }
+  if (!state.active) return;
+  const convId = state.active.id;
+  state.typeChannel = sb.channel('typing:' + convId, { config: { broadcast: { self: false } } })
+    .on('broadcast', { event: 'typing' }, (p) => {
+      const who = p?.payload?.u; if (!who || who === state.me.username) return;
+      state.typing[who] = Date.now();
+      renderTyping();
+    }).subscribe();
+}
+function renderTyping() {
+  const now = Date.now();
+  const names = Object.keys(state.typing).filter(u => now - state.typing[u] < 4000);
+  const box = $('#typing-ind');
+  if (!box) return;
+  if (!names.length) { box.classList.add('hidden'); box.textContent = ''; return; }
+  box.classList.remove('hidden');
+  box.textContent = names.map(u => '@' + u).join('، ') + ' بيكتب…';
+}
+function sendTyping() {
+  if (!state.typeChannel || !state.me) return;
+  const now = Date.now();
+  if (now - state.lastTypingSent < 1500) return;
+  state.lastTypingSent = now;
+  try { state.typeChannel.send({ type: 'broadcast', event: 'typing', payload: { u: state.me.username } }); } catch (e) {}
+}
+
+/* ---------- web push ---------- */
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+async function ensurePush() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    if (!CFG.vapid || !state.me) return;
+    if (Notification.permission !== 'granted') return;
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(CFG.vapid) });
+    }
+    const j = sub.toJSON();
+    if (!j.endpoint || !j.keys) return;
+    await sb.from('push_subscriptions').upsert({
+      user_id: state.me.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth,
+      ua: navigator.userAgent.slice(0, 180), last_seen_at: new Date().toISOString(),
+    }, { onConflict: 'endpoint' });
+  } catch (e) { console.warn('push subscribe', e); }
 }
 
 async function deleteMessage(m) {
@@ -444,8 +590,10 @@ async function markDeliveredAndRead() {
 async function sendPayload(payload) {
   if (!state.active) return;
   const row = { conversation_id: state.active.id, sender_id: state.me.id, ...payload };
+  if (state.replyTo && !row.reply_to) row.reply_to = state.replyTo.id;
   const { data, error } = await sb.from('messages').insert(row).select().single();
   if (error) { toast('الرسالة مبعتتش: ' + error.message, true); return; }
+  clearReply();
   if (!state.messages.some(m => m.id === data.id)) appendMessage(data);
   if (data.attachment_path) {
     await signAttachments([data]);
@@ -467,10 +615,13 @@ $('#composer').addEventListener('submit', async (e) => {
   await sendPayload({ kind: 'text', body: text });
   scrollBottom(true);
 });
+$('#btn-reply-cancel').addEventListener('click', clearReply);
+
 $('#msg-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#composer').requestSubmit(); }
 });
 $('#msg-input').addEventListener('input', (e) => {
+  sendTyping();
   e.target.style.height = 'auto';
   e.target.style.height = Math.min(120, e.target.scrollHeight) + 'px';
 });
@@ -574,6 +725,12 @@ function subscribeRealtime() {
       if (node) node.remove();
       refreshConversations();
     })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, (p) => {
+      const row = p.new && p.new.message_id ? p.new : p.old;
+      if (!row || !row.message_id) return;
+      const add = p.eventType === 'INSERT' || p.eventType === 'UPDATE';
+      applyReaction(row.message_id, row.emoji, row.user_id, add);
+    })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'message_receipts' }, (p) => {
       const r = p.new && p.new.message_id ? p.new : p.old;
       if (!r || !r.message_id) return;
@@ -601,7 +758,7 @@ function subscribeRealtime() {
 function askNotifications() {
   if (!('Notification' in window)) return;
   if (Notification.permission === 'default') {
-    setTimeout(() => { Notification.requestPermission().catch(() => {}); }, 2500);
+    setTimeout(() => { Notification.requestPermission().then(() => ensurePush()).catch(() => {}); }, 2500);
   }
 }
 function notify(title, body) {
@@ -935,9 +1092,18 @@ window.addEventListener('focus', () => { resyncActive(); });
 window.addEventListener('online', () => { resyncActive(true); });
 
 /* ---------- boot ---------- */
+async function openConvFromUrl() {
+  try {
+    const want = new URLSearchParams(location.search).get('conv');
+    if (!want) return;
+    const conv = (state.convs || []).find(c => c.id === want);
+    if (conv) { await openConversation(conv); history.replaceState(null, '', location.pathname); }
+  } catch (e) {}
+}
+
 (async function init() {
   const { data: { session } } = await sb.auth.getSession();
-  if (session) { await afterLogin(); return; }
+  if (session) { await afterLogin(); await openConvFromUrl(); return; }
   let seen = null;
   try { seen = localStorage.getItem('ingaz-seen-user'); } catch (e) {}
   showAuth(seen ? 'انتهت الجلسة — سجّل دخول تاني' : '');

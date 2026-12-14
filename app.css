@@ -216,3 +216,18 @@ html,body{max-width:100%;overflow-x:hidden}
 @media (hover:hover){ .msg.own:hover .msg-del{opacity:1} }
 @media (hover:none){ .msg.own .msg-del{opacity:.55} }
 .msg .msg-del:active{transform:scale(.94)}
+
+/* 0.6.0: reactions, quotes, typing, reply bar */
+.quote{border-inline-start:3px solid var(--teal,#0f7b6c);background:rgba(0,0,0,.045);border-radius:8px;padding:5px 8px;margin-bottom:5px;max-width:100%}
+.quote .qwho{font-size:11px;font-weight:700;color:var(--teal,#0f7b6c)}
+.quote .qtext{font-size:12.5px;color:#5b6b6a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reacts{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.react{border:1px solid #e3e3e3;background:#fff;border-radius:12px;padding:1px 7px;font-size:12px;line-height:1.5;cursor:pointer}
+.react.mine{border-color:var(--teal,#0f7b6c);background:#e9f5f2}
+.react-pick{display:flex;gap:6px;justify-content:center;margin:8px 0}
+.react-btn{font-size:22px;background:#fff;border:1px solid #e3e3e3;border-radius:12px;padding:6px 10px;cursor:pointer}
+.typing{font-size:11.5px;color:#6b7a79;padding:2px 14px 4px;text-align:start}
+.reply-bar{display:flex;align-items:center;gap:8px;padding:6px 12px;background:#eef6f4;border-top:1px solid #dbe9e6}
+.reply-bar .rb-txt{display:flex;flex-direction:column;min-width:0;flex:1}
+.reply-bar strong{font-size:11.5px;color:var(--teal,#0f7b6c)}
+.reply-bar span{font-size:12px;color:#5b6b6a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
