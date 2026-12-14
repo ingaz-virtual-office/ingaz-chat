@@ -577,16 +577,22 @@ function openDeleteConvDialog(c) {
     await refreshConversations();
     toast(forEveryone ? 'اتحذفت للطرفين' : 'اتشالت من عندك');
   };
+  const confirmScreen = (forEveryone) => {
+    openModal(el('div', {},
+      el('h2', { text: forEveryone ? 'تأكيد الحذف للطرفين' : 'تأكيد الحذف عندك' }),
+      el('p', { class: 'sub', text: convLabel(c) }),
+      el('p', { class: 'sub', text: forEveryone
+        ? 'المحادثة ورسائلها هتختفي عند الطرفين، ومش هينفع ترجع. الخطوة دي مش قابلة للتراجع.'
+        : 'المحادثة هتختفي من قائمتك بس، وترجع تظهر لو وصلت رسالة جديدة.' }),
+      el('div', { class: 'row' }, el('button', { class: 'ghost danger', text: forEveryone ? '🗑 أيوه، احذف للطرفين' : '🙈 أيوه، احذف عندي',
+        onclick: () => run(forEveryone) })),
+      el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'رجوع', onclick: () => openDeleteConvDialog(c) }))));
+  };
   openModal(el('div', {},
     el('h2', { text: 'حذف المحادثة' }),
     el('p', { class: 'sub', text: convLabel(c) }),
-    el('p', { class: 'sub', text: '«حذف عندي بس»: تختفي من قائمتك وترجع تظهر لو وصلت رسالة جديدة. «حذف للطرفين»: تختفي ورسائلها عند الطرفين ومش هينفع ترجع.' }),
-    el('div', { class: 'row' }, el('button', { class: 'ghost', text: '🙈 حذف عندي بس', onclick: () => {
-      if (window.confirm('تختفي المحادثة من عندك بس، وترجع لو وصلت رسالة جديدة. نكمل؟')) run(false);
-    } })),
-    el('div', { class: 'row' }, el('button', { class: 'ghost danger', text: '🗑 حذف للطرفين', onclick: () => {
-      if (window.confirm('هتختفي المحادثة ورسائلها عند الطرفين، ومش هينفع ترجع. متأكد؟')) run(true);
-    } })),
+    el('div', { class: 'row' }, el('button', { class: 'ghost', text: '🙈 حذف عندي بس', onclick: () => confirmScreen(false) })),
+    el('div', { class: 'row' }, el('button', { class: 'ghost danger', text: '🗑 حذف للطرفين', onclick: () => confirmScreen(true) })),
     el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'إلغاء', onclick: closeModal }))));
 }
 
