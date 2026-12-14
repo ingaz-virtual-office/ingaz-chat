@@ -1,0 +1,51 @@
+name: daily-backup
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dump database
+        env:
+          SB_MGMT_TOKEN: ${{ secrets.SB_MGMT_TOKEN }}
+          SB_REF: ${{ secrets.SB_REF }}
+        run: |
+          mkdir -p out
+          python3 scripts/backup.py "out/backup-$(date -u +%Y%m%d).jsonl.gz"
+
+      - name: Encrypt
+        env:
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          for f in out/*.jsonl.gz; do
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$f" -out "$f.enc" -pass env:PASSPHRASE
+            rm "$f"
+          done
+          ls -l out
+
+      - name: Push encrypted copy to backups repo
+        env:
+          BACKUP_PAT: ${{ secrets.BACKUP_PAT }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${BACKUP_PAT}@github.com/ingaz-virtual-office/ingaz-chat-backups.git" /tmp/bk
+          mkdir -p /tmp/bk/daily
+          cp out/*.enc /tmp/bk/daily/
+          cd /tmp/bk
+          git config user.name "ingaz-backup-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -m "backup $(date -u +%F)" || echo "nothing new"
+          git push
+
+      - name: Keep artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-encrypted
+          path: out/*.enc
+          retention-days: 7
