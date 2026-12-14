@@ -5,6 +5,7 @@ Usage:
   SB_MGMT_TOKEN=... python3 scripts/restore.py backup.jsonl            # everything
   SB_MGMT_TOKEN=... python3 scripts/restore.py backup.jsonl messages   # one table
 """
+import gzip
 import json
 import os
 import sys
@@ -47,7 +48,8 @@ def lit(v):
 
 def main():
     rows = {}
-    with open(PATH, encoding="utf-8") as fh:
+    opener = gzip.open if PATH.endswith(".gz") else open
+    with opener(PATH, "rt", encoding="utf-8") as fh:
         for line in fh:
             rec = json.loads(line)
             t = rec["table"]
