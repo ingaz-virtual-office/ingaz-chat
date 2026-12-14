@@ -755,9 +755,11 @@ async function openAdmin() {
 $('#btn-admin-back').addEventListener('click', () => $('#admin-screen').classList.add('hidden'));
 
 async function loadAdmin() {
-  const [{ data: bots }, { data: usage }, { data: log }] = await Promise.all([
-    sb.rpc('admin_bots'), sb.rpc('admin_usage'), sb.rpc('admin_send_log', { p_limit: 60 })
+  const [{ data: bots }, { data: usage }, { data: log }, { data: acc }] = await Promise.all([
+    sb.rpc('admin_bots'), sb.rpc('admin_usage'), sb.rpc('admin_send_log', { p_limit: 60 }), sb.rpc('admin_bot_accuracy')
   ]);
+  const accMap = {};
+  for (const a of (acc || [])) accMap[a.username] = a;
   const cap = 400, per = 30;
   const total = Number(usage?.total || 0);
   const card = $('#usage-card'); clear(card);
@@ -777,6 +779,7 @@ async function loadAdmin() {
         el('div', { class: 'b-role', text: b.role })),
       el('div', { class: 'b-meta' },
         el('div', { text: 'النهاردة: ' + b.sent_today }),
+        el('div', { text: accMap[b.username] ? ('دقة: ' + accMap[b.username].passed_count + '/' + accMap[b.username].total) : 'دقة: —' }),
         el('div', { text: b.enabled ? 'شغال' : 'موقوف' })),
       el('button', {
         class: 'switch' + (b.enabled ? ' on' : ''), title: b.enabled ? 'إيقاف' : 'تشغيل',

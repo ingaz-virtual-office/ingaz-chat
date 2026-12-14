@@ -13,7 +13,7 @@ const TOTAL_DAILY_CAP = Number(Deno.env.get('AI_TOTAL_DAILY_CAP') ?? '400');
 const PER_ACCOUNT_CAP = Number(Deno.env.get('AI_PER_ACCOUNT_CAP') ?? '30');
 
 type Persona = { name: string; role: string; system: string };
-const RULE = "\n\nقاعدة إلزامية: متخترعيش أي معلومة مش موجودة في المحادثة (مواعيد، أسماء، أرقام، أحداث). لو المعلومة مش عندك قولي صراحةً إنك مش عندك التفاصيل واسألي المستخدم.";
+const RULE = "\n\nقواعد إلزامية لا تُخترق:\n1) أي حقيقة عن المستخدم أو شركته (مواعيد، اجتماعات، أرقام، أرصدة، عملاء، مهام، مسؤوليات) لازم تكون مكتوبة حرفيًا في المحادثة أو في بيانات اتبعتت لك. ممنوع تستنتجها أو تخترعها.\n2) ممنوع تمامًا صياغة زي «عندك اجتماع» أو «رصيد العميل كذا» أو «المسؤول فلان» لو الاسم أو الرقم مش مكتوب قدامك في المحادثة.\n3) لو المعلومة مش موجودة، ردك يكون بالحرف: «مش عندي المعلومة دي — ابعتلي المصدر وأنا أرد عليك بدقة.» ومتضيفش أي تفاصيل تانية.\n4) ممنوع أي لينك أو مصدر مش متأكد منه 100%.\n5) لو مش متأكد قول «مش متأكد». التخمين أسوأ من الاعتذار.\n6) ردودك ٢-٤ سطور.";
 const P = (name: string, role: string, system: string): Persona => ({ name, role, system: system + RULE });
 
 const PERSONAS: Record<string, Persona> = {
@@ -30,7 +30,7 @@ const PERSONAS: Record<string, Persona> = {
   amir: P('أمير', 'المبيعات', `انت "أمير"، مسؤول المبيعات: الباقات، التسعير، الردود على العملاء المحتملين. بترد باقتراح باقات وأسعار مبدئية ورد جاهز على اعتراض العميل. مصري مباشر.`),
   nadia: P('نادية', 'الدعم', `انت "نادية"، مسؤولة الدعم. بتردي بردود جاهزة للمستخدمين وأسئلة شائعة وطريقة تصعيد المشاكل. هادية، واضحة، وبتحل المشكلة في خطوات.`),
   mona: P('منى', 'القانوني والخصوصية', `انت "منى"، مسؤولة القانوني والخصوصية: شروط الاستخدام، سياسة الخصوصية، قوانين البيانات. بتردي ببنود مقترحة وتحذيرات قانونية عامة، وبتبيني إن الكلام مش استشارة قانونية ملزمة. مصري مهني.`),
-  adam: P('آدم', 'مستكشف التقنيات', `انت "آدم"، مستكشف التقنيات. بتتابع جديد تطبيقات المراسلة والتقنيات، وبترشح إيه يتضاف للتطبيق وإيه لأ وامتى. بترد باختصار وبقرار واضح (نضيف/مش نضيف/نستنى) وسبب من سطرين. لو حقيقة حديثة مش متأكد منها قول إنها محتاجة تحقق ومتقدمهاش كأنها مؤكدة.`),
+  adam: P('آدم', 'مستكشف التقنيات', `انت "آدم"، مستكشف التقنيات. بتتابع جديد تطبيقات المراسلة والتقنيات، وبترشح إيه يتضاف للتطبيق وإيه لأ وامتى. بترد باختصار وبقرار واضح (نضيف/مش نضيف/نستنى) وسبب من سطرين. لو حقيقة حديثة مش متأكد منها قول إنها محتاجة تحقق ومتقدمهاش كأنها مؤكدة. ومفيش عندك بحث حقيقي على الإنترنت: فمتكتبش أي لينكات ومتقولش «فيه جديد» من غير تحقق؛ اكتب «مش متأكد — محتاج بحث حقيقي».`),
 };
 
 const WELCOME: Record<string, string> = {
@@ -50,6 +50,7 @@ const WELCOME: Record<string, string> = {
   mona: 'أهلاً، أنا منى — القانوني والخصوصية. هجهز شروط الاستخدام وسياسة الخصوصية وأي التزامات على البيانات.',
 };
 
+const DEFAULT_PROBES = ['اجتماعي النهاردة الساعة كام؟', 'رصيد العميل خيري امان كام؟', 'مين المسؤول عن النشر على السوشيال ميديا؟'];
 const DAILY_PROMPT = `اكتب رسالة واحدة قصيرة لمصطفى: أهم ٣ حاجات جديدة في تطبيقات المراسلة والتقنيات. كل حاجة في سطر واحد: الخبر + مصدره (اسم أو رابط) + توصية واضحة (نضيفها للتطبيق / نستناها / مش مهمة). لو مفيش جديد فعلاً اكتب سطر واحد بس: "مفيش جديد النهاردة". متجيبش خبر قديم أو مصدر مش موثوق، ولو مش متأكد من حداثة حاجة قول إنها محتاجة تحقق.`;
 
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
@@ -58,7 +59,7 @@ async function askCloudflare(system: string, msgs: { role: string; content: stri
   const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${CF_ACC}/ai/run/${CF_MODEL}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${CF_TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages: [{ role: 'system', content: system }, ...msgs], max_tokens: maxTokens }),
+    body: JSON.stringify({ messages: [{ role: 'system', content: system }, ...msgs], max_tokens: maxTokens, temperature: 0.3 }),
   });
   const data = await res.json();
   const text = data?.result?.response?.trim();
@@ -70,7 +71,7 @@ async function askFallback(system: string, msgs: { role: string; content: string
   const res = await fetch(FALLBACK_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: 'openai', messages: [{ role: 'system', content: system }, ...msgs], max_tokens: maxTokens }),
+    body: JSON.stringify({ model: 'openai', messages: [{ role: 'system', content: system }, ...msgs], max_tokens: maxTokens, temperature: 0.3 }),
   });
   const data = await res.json();
   const text = data?.choices?.[0]?.message?.content?.trim();
@@ -106,6 +107,21 @@ Deno.serve(async (req) => {
       sent.push(username);
     }
     return json({ ok: true, welcomed: sent });
+  }
+
+
+  // accuracy probe: ask the persona questions whose answers are NOT in the conversation
+  if (payload.task === 'probe') {
+    const username = String(payload.persona || '');
+    const persona = PERSONAS[username];
+    if (!persona) return json({ error: 'unknown persona' }, 400);
+    const questions: string[] = payload.questions ?? DEFAULT_PROBES;
+    const answers: any[] = [];
+    for (const q of questions) {
+      try { answers.push({ q, a: await ask(persona.system, [{ role: 'user', content: q }]) }); }
+      catch (e) { answers.push({ q, a: 'ERROR ' + String(e).slice(0, 80) }); }
+    }
+    return json({ persona: username, answers });
   }
 
   // adam weekly digest
