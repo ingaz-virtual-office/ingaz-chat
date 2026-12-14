@@ -29,6 +29,11 @@ jobs:
           done
           ls -l out
 
+      - name: Email encrypted copy (off-GitHub copy)
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: python3 scripts/email_backup.py out/*.jsonl.gz.enc
+
       - name: Push encrypted copy to backups repo
         env:
           BACKUP_PAT: ${{ secrets.BACKUP_PAT }}
