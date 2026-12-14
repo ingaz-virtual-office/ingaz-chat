@@ -24,10 +24,9 @@ function same(a: string, b: string) {
 }
 
 Deno.serve(async (req) => {
-  if (!TOKEN) return json({ error: 'bridge not configured' }, 503);
   const auth = req.headers.get('authorization') ?? '';
   const given = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
-  if (!given || !same(given, TOKEN)) return json({ error: 'unauthorized' }, 401);
+  if (!given) return json({ error: 'unauthorized' }, 401);
 
   const url = new URL(req.url);
   const path = (url.pathname.replace(/^.*\/bridge/, '') || '/').replace(/\/+$/, '') || '/';
@@ -38,6 +37,14 @@ Deno.serve(async (req) => {
   const ownerId = await idOf(OWNER);
   const agentId = await idOf(AGENT_USER);
   if (!ownerId || !agentId) return json({ error: 'users missing' }, 500);
+
+  // auth: legacy bridge token (if still configured) OR a real session JWT for the agent account
+  let authorized = Boolean(TOKEN) && same(given, TOKEN);
+  if (!authorized) {
+    const { data, error } = await sb.auth.getUser(given);
+    if (!error && data?.user?.id === agentId) authorized = true;
+  }
+  if (!authorized) return json({ error: 'unauthorized' }, 401);
   const conv = (await sb.rpc('create_dm_service', { p_user_a: ownerId, p_user_b: agentId })).data;
   if (!conv) return json({ error: 'conversation missing' }, 500);
 
