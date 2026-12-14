@@ -1,0 +1,32 @@
+name: restore-check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the latest encrypted backup
+        env:
+          BACKUP_PAT: ${{ secrets.BACKUP_PAT }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${BACKUP_PAT}@github.com/ingaz-virtual-office/ingaz-chat-backups.git" /tmp/bk
+          ls -l /tmp/bk/daily
+
+      - name: Decrypt with the stored passphrase
+        env:
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          F=$(ls -t /tmp/bk/daily/*.enc | head -1)
+          echo "decrypting: $F"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$F" -out /tmp/backup.jsonl.gz -pass env:PASSPHRASE
+          gzip -t /tmp/backup.jsonl.gz && echo "gzip integrity OK"
+
+      - name: Count rows and compare with the live database (read-only)
+        env:
+          SB_MGMT_TOKEN: ${{ secrets.SB_MGMT_TOKEN }}
+          SB_REF: ${{ secrets.SB_REF }}
+        run: python3 scripts/restore_check.py /tmp/backup.jsonl.gz --db
