@@ -244,3 +244,7 @@ create policy "chat media read" on storage.objects for select to authenticated
   using (bucket_id = 'chat-media' and public.is_member(public.path_conv_id(name)));
 create policy "chat media write" on storage.objects for insert to authenticated
   with check (bucket_id = 'chat-media' and public.is_member(public.path_conv_id(name)));
+
+-- allow a sender to delete their own message (0.4.3)
+drop policy if exists messages_delete_own on public.messages;
+create policy messages_delete_own on public.messages for delete to authenticated using (sender_id = auth.uid());

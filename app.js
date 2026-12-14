@@ -353,7 +353,29 @@ function messageNode(m) {
   const meta = el('div', { class: 'meta' }, el('span', { text: fmtTime(m.created_at) }));
   if (own) meta.append(el('span', { class: 'ticks ' + t, 'data-tick-for': m.id, text: TICKS[t] }));
   node.append(meta);
+  if (own) {
+    const del = el('button', { class: 'msg-del', type: 'button', title: 'حذف الرسالة', text: '🗑' });
+    del.addEventListener('click', (e) => { e.stopPropagation(); deleteMessage(m); });
+    node.append(del);
+    let holdTimer = null;
+    const cancel = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } };
+    node.addEventListener('touchstart', () => { cancel(); holdTimer = setTimeout(() => { holdTimer = null; deleteMessage(m); }, 600); }, { passive: true });
+    node.addEventListener('touchend', cancel);
+    node.addEventListener('touchmove', cancel);
+    node.addEventListener('contextmenu', (e) => { e.preventDefault(); deleteMessage(m); });
+  }
   return node;
+}
+
+async function deleteMessage(m) {
+  if (!m || m.sender_id !== state.me.id) return;
+  if (!window.confirm('تحذف الرسالة دي للجميع؟')) return;
+  const { error } = await sb.from('messages').delete().eq('id', m.id);
+  if (error) { toast('مش قادر أحذف: ' + mapAuthError(error)); return; }
+  state.messages = state.messages.filter(x => x.id !== m.id);
+  const node = document.querySelector('[data-mid="' + m.id + '"]');
+  if (node) node.remove();
+  toast('اتحذفت');
 }
 
 function renderMessages() {
@@ -519,6 +541,14 @@ function subscribeRealtime() {
           notify(convLabel(conv), m.kind === 'text' ? (m.body || '') : 'مرفق جديد');
         }
       }
+    })
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, (p) => {
+      const id = p.old && p.old.id;
+      if (!id) return;
+      state.messages = state.messages.filter(x => x.id !== id);
+      const node = document.querySelector('[data-mid="' + id + '"]');
+      if (node) node.remove();
+      refreshConversations();
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'message_receipts' }, (p) => {
       const r = p.new && p.new.message_id ? p.new : p.old;

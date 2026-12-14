@@ -1,5 +1,5 @@
 /* Ingaz Chat service worker - shell cache + network-first */
-const CACHE = 'ingaz-chat-v0.4.2-1';
+const CACHE = 'ingaz-chat-v0.4.3-1';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'vendor/supabase.js', 'icons/icon-192.png', 'icons/icon-512.png'];
 

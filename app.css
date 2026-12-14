@@ -208,3 +208,11 @@ html,body{max-width:100%;overflow-x:hidden}
   .msg{max-width:84%}
   .admin-head,.admin-body{padding:10px}
 }
+
+/* message delete affordance (0.4.3) */
+.msg .msg-del{position:absolute;top:-9px;inset-inline-start:-9px;width:24px;height:24px;border-radius:50%;
+  border:1px solid #e3e3e3;background:#fff;color:#b3261e;font-size:12px;line-height:1;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transition:opacity .12s;padding:0;z-index:2}
+@media (hover:hover){ .msg.own:hover .msg-del{opacity:1} }
+@media (hover:none){ .msg.own .msg-del{opacity:.55} }
+.msg .msg-del:active{transform:scale(.94)}
