@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F7B6C">
+<meta name="description" content="إنجاز شات — مراسلة فورية ببيوزرنيم وباسورد بدون رقم موبايل">
+<title>إنجاز شات</title>
+<link rel="manifest" href="manifest.webmanifest?v=0.4.0+1">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css?v=0.4.0+1">
+</head>
+<body>
+
+<!-- ===== Auth screen ===== -->
+<section id="screen-auth" class="screen">
+  <div class="auth-wrap">
+    <div class="brand">
+      <img src="icons/icon-192.png" alt="" width="64" height="64">
+      <h1>إنجاز شات</h1>
+      <p class="muted">مراسلة فورية ببيوزرنيم وباسورد — بدون رقم موبايل</p>
+    </div>
+
+    <div class="tabs">
+      <button id="tab-login" class="tab active" type="button">دخول</button>
+      <button id="tab-signup" class="tab" type="button">حساب جديد</button>
+    </div>
+
+    <form id="form-login" class="pane">
+      <label class="field">اسم المستخدم
+        <input id="login-username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="مثال: mostafa">
+      </label>
+      <label class="field">الباسورد
+        <input id="login-password" type="password" autocomplete="current-password" placeholder="••••••">
+      </label>
+      <button class="primary" type="submit" id="btn-login">دخول</button>
+      <p class="error" id="login-error"></p>
+    </form>
+
+    <form id="form-signup" class="pane hidden">
+      <label class="field">اسم المستخدم (حروف إنجليزي وأرقام، 3 لـ 20)
+        <input id="su-username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="مثال: mostafa">
+      </label>
+      <label class="field">الاسم الظاهر
+        <input id="su-name" autocomplete="name" placeholder="مثال: مصطفى شحاتة">
+      </label>
+      <label class="field">الباسورد (6 حروف على الأقل)
+        <input id="su-password" type="password" autocomplete="new-password" placeholder="••••••">
+      </label>
+      <label class="field">إيميل للاستعادة <span class="muted">(اختياري)</span>
+        <input id="su-email" type="email" autocomplete="email" placeholder="name@example.com">
+      </label>
+      <button class="primary" type="submit" id="btn-signup">إنشاء الحساب</button>
+      <p class="error" id="signup-error"></p>
+    </form>
+
+    <footer class="auth-foot">
+      <span class="ver" id="version-auth"></span>
+      <button class="linkbtn" id="link-about" type="button">عن التطبيق</button>
+    </footer>
+  </div>
+</section>
+
+<!-- ===== App screen ===== -->
+<section id="screen-app" class="screen hidden">
+  <aside id="sidebar">
+    <header class="side-head">
+      <button class="avatar" id="me-avatar" title="حسابي"></button>
+      <div class="me-text">
+        <strong id="me-name">—</strong>
+        <small class="muted" id="me-username">—</small>
+      </div>
+      <div class="side-actions">
+        <button class="icon-btn" id="btn-new-group" title="جروب جديد">👥</button>
+        <button class="icon-btn" id="btn-new-chat" title="محادثة جديدة">✚</button>
+      </div>
+    </header>
+    <div class="searchbar"><input id="conv-search" placeholder="بحث في المحادثات"></div>
+    <ul id="conv-list" class="conv-list"></ul>
+    <div id="conv-empty" class="empty hidden">
+      <p>مفيش محادثات لسه.</p>
+      <p class="muted">اضغط ✚ وابعت أول رسالة.</p>
+    </div>
+  </aside>
+
+  <main id="chat">
+    <header id="chat-head">
+      <button class="icon-btn" id="btn-back" title="رجوع">→</button>
+      <button class="avatar sm" id="chat-avatar"></button>
+      <div class="chat-title-wrap">
+        <strong id="chat-title">—</strong>
+        <small class="muted" id="chat-sub"></small>
+      </div>
+      <button class="icon-btn" id="btn-chat-info" title="معلومات المحادثة">ⓘ</button>
+    </header>
+
+    <div id="messages" class="messages"></div>
+
+    <div id="recording-bar" class="recording hidden">
+      <span class="dot"></span> جاري التسجيل… <span id="rec-time">0:00</span>
+      <button id="btn-rec-stop" class="primary sm" type="button">إرسال</button>
+      <button id="btn-rec-cancel" class="ghost sm" type="button">إلغاء</button>
+    </div>
+
+    <form id="composer" class="composer">
+      <button type="button" class="icon-btn" id="btn-attach" title="إرفاق صورة أو ملف">📎</button>
+      <textarea id="msg-input" rows="1" placeholder="اكتب رسالة…"></textarea>
+      <button type="button" class="icon-btn" id="btn-mic" title="تسجيل صوتية">🎙</button>
+      <button type="submit" class="primary round" id="btn-send" title="إرسال">➤</button>
+    </form>
+    <input type="file" id="file-input" class="hidden" multiple>
+  </main>
+
+
+  <section id="admin-screen" class="admin hidden">
+    <header class="admin-head">
+      <button class="icon-btn" id="btn-admin-back">→</button>
+      <strong>لوحة الأدمن</strong>
+      <span class="spacer"></span>
+      <button class="ghost sm" id="btn-bots-all-off">إيقاف الكل</button>
+      <button class="primary sm" id="btn-bots-all-on">تشغيل الكل</button>
+    </header>
+    <div class="admin-body">
+      <div class="card" id="usage-card"></div>
+      <h3>البوتات</h3>
+      <ul id="bot-list" class="bot-list"></ul>
+      <h3>سجل الإرسال</h3>
+      <ul id="send-log" class="log-list"></ul>
+    </div>
+  </section>
+  <div id="chat-placeholder" class="chat-placeholder">
+    <img src="icons/icon-192.png" alt="" width="72" height="72">
+    <p>اختار محادثة من القايمة، أو ابدأ واحدة جديدة.</p>
+  </div>
+</section>
+
+<div id="toast-wrap" class="toast-wrap"></div>
+<div id="modal-root" class="modal-root hidden"><div class="modal" id="modal-box"></div></div>
+
+<script src="vendor/supabase.js?v=0.4.0+1"></script>
+<script src="config.js?v=0.4.0+1"></script>
+<script src="app.js?v=0.4.0+1"></script>
+</body>
+</html>

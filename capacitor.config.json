@@ -1,0 +1,7 @@
+{
+  "appId": "com.ingaz.chat",
+  "appName": "إنجاز شات",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": { "allowMixedContent": false }
+}
