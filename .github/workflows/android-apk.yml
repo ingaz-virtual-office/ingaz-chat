@@ -87,5 +87,6 @@ jobs:
           git add apk
           if git diff --cached --quiet; then echo "apk unchanged"; else
             git commit -m "apk: ${{ inputs.version }} (versionCode ${{ inputs.build_number }})"
+            git pull --rebase --autostash origin main
             git push
           fi
