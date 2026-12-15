@@ -129,6 +129,10 @@ jobs:
             fi
           done
           echo "leg drive = not_automated (no free service account; Drive copy is manual or by the backup agent)"
+          if [ -z "$missing" ] && [ "${{ steps.guard.outputs.exists }}" = "true" ] && [ "${{ inputs.force }}" != "true" ] && [ "${{ inputs.skip_dump }}" != "true" ]; then
+            echo "RESULT=SKIPPED_ALREADY_DONE (a backup for today is already in the repo; nothing was produced by this run)"
+            exit 0
+          fi
           if [ -n "$missing" ]; then
             echo "RESULT=INCOMPLETE missing:$missing - rerun with skip_dump=true to redo only the email leg, or force=true for a full redo"
             exit 1
