@@ -3,7 +3,13 @@ name: daily-backup
 on:
   schedule:
     - cron: "0 3 * * *"
+    - cron: "30 6 * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even if a backup for today already exists"
+        type: boolean
+        default: false
 
 jobs:
   backup:
@@ -11,7 +17,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Already done today?
+        id: guard
+        env:
+          BACKUP_PAT: ${{ secrets.BACKUP_PAT }}
+        run: |
+          DATE=$(date -u +%Y%m%d)
+          echo "date=$DATE" >> "$GITHUB_OUTPUT"
+          CODE=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "Authorization: token ${BACKUP_PAT}" \
+            "https://api.github.com/repos/ingaz-virtual-office/ingaz-chat-backups/contents/daily/backup-${DATE}.jsonl.gz.enc")
+          if [ "$CODE" = "200" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "a backup for ${DATE} already exists - skipping this run"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "no backup for ${DATE} yet - running"
+          fi
+
       - name: Dump database
+        if: steps.guard.outputs.exists != 'true' || inputs.force
         env:
           SB_MGMT_TOKEN: ${{ secrets.SB_MGMT_TOKEN }}
           SB_REF: ${{ secrets.SB_REF }}
@@ -20,6 +45,7 @@ jobs:
           python3 scripts/backup.py "out/backup-$(date -u +%Y%m%d).jsonl.gz"
 
       - name: Encrypt
+        if: steps.guard.outputs.exists != 'true' || inputs.force
         env:
           PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
@@ -30,11 +56,13 @@ jobs:
           ls -l out
 
       - name: Email encrypted copy (off-GitHub copy)
+        if: steps.guard.outputs.exists != 'true' || inputs.force
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: python3 scripts/email_backup.py out/*.jsonl.gz.enc
 
       - name: Push encrypted copy to backups repo
+        if: steps.guard.outputs.exists != 'true' || inputs.force
         env:
           BACKUP_PAT: ${{ secrets.BACKUP_PAT }}
         run: |
@@ -49,6 +77,7 @@ jobs:
           git push
 
       - name: Keep artifact
+        if: steps.guard.outputs.exists != 'true' || inputs.force
         uses: actions/upload-artifact@v4
         with:
           name: backup-encrypted
