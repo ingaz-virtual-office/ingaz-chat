@@ -1,0 +1,15 @@
+name: lock-test
+concurrency:
+  group: daily-backup-lock
+  cancel-in-progress: false
+on:
+  workflow_dispatch:
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - name: hold the lock
+        run: |
+          echo "started at $(date -u +%H:%M:%S)"
+          sleep 30
+          echo "finished at $(date -u +%H:%M:%S)"
