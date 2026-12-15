@@ -213,9 +213,13 @@ async function refreshConversations() {
   updateTitle();
 }
 
-function convLabel(c) {
+function convDefaultLabel(c) {
   if (c.kind === 'group') return c.title || 'جروب';
   return c.peer_name || c.peer_username || 'محادثة';
+}
+function convLabel(c) {
+  const custom = (c.custom_title || '').trim();
+  return custom || convDefaultLabel(c);
 }
 function convSub(c) {
   if (c.kind === 'group') return (c.member_count || 0) + ' أعضاء';
@@ -596,6 +600,39 @@ function openDeleteConvDialog(c) {
     el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'إلغاء', onclick: closeModal }))));
 }
 
+/* ---------- rename conversation (0.7.2) ---------- */
+async function resetConvName(c) {
+  const { error } = await sb.rpc('conv_rename', { p_conv: c.id, p_title: null });
+  if (error) { toast('مش قادر أرجع الاسم: ' + (error.message || ''), true); return; }
+  closeModal();
+  if (state.active && state.active.id === c.id) state.active.custom_title = null;
+  await refreshConversations();
+  if (state.active && state.active.id === c.id) renderChatHeader();
+  toast('رجع الاسم الافتراضي');
+}
+
+function openRenameDialog(c) {
+  const input = el('input', { type: 'text', value: (c.custom_title || ''), placeholder: convDefaultLabel(c), maxlength: '60' });
+  const save = async () => {
+    const title = input.value.trim();
+    const { error } = await sb.rpc('conv_rename', { p_conv: c.id, p_title: title || null });
+    if (error) { toast('مش قادر أسمي: ' + (error.message || ''), true); return; }
+    closeModal();
+    if (state.active && state.active.id === c.id) state.active.custom_title = title || null;
+    await refreshConversations();
+    if (state.active && state.active.id === c.id) renderChatHeader();
+    toast(title ? 'اتسمت: ' + title : 'رجع الاسم الافتراضي');
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+  openModal(el('div', {},
+    el('h2', { text: 'تسمية المحادثة' }),
+    el('p', { class: 'sub', text: 'الاسم ده هيظهر عندك انت بس، في القائمة وفي هيدر الشات.' }),
+    el('div', { class: 'row' }, input),
+    el('div', { class: 'row' }, el('button', { class: 'ghost', text: '💾 حفظ الاسم', onclick: save })),
+    el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'إلغاء', onclick: closeModal }))));
+  setTimeout(() => input.focus(), 50);
+}
+
 function openConvSheet(c) {
   const muted = c.muted_until && new Date(c.muted_until) > new Date();
   const pinned = !!c.pinned_at;
@@ -617,6 +654,9 @@ function openConvSheet(c) {
       onclick: () => act(() => sb.rpc('conv_mark_unread', { p_conv: c.id }), 'اتعلم كغير مقروء') })),
     el('div', { class: 'row' }, el('button', { class: 'ghost danger', text: '🗑 حذف المحادثة',
       onclick: () => openDeleteConvDialog(c) })),
+    el('div', { class: 'row' }, el('button', { class: 'ghost', text: '✏️ تسمية المحادثة', onclick: () => openRenameDialog(c) })),
+    (c.custom_title || '').trim() ? el('div', { class: 'row' }, el('button', { class: 'ghost', text: '↩️ إعادة الاسم الافتراضي',
+      onclick: () => resetConvName(c) })) : null,
     el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'إغلاق', onclick: closeModal }))));
 }
 
