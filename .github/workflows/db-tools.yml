@@ -41,8 +41,16 @@ jobs:
               data=json.dumps({"query": sql}).encode(),
               method="POST",
               headers={"Authorization": "Bearer " + os.environ["SB"], "Content-Type": "application/json"})
-          print(urllib.request.urlopen(req, timeout=180).read().decode()[:4000])
-          print("MIGRATION OK:", path)
+          try:
+              print(urllib.request.urlopen(req, timeout=180).read().decode()[:4000])
+              print("MIGRATION OK:", path)
+          except Exception as e:
+              print("MIGRATION ERROR:", e)
+              try:
+                  print(e.read().decode()[:2000])
+              except Exception:
+                  pass
+              raise
           PY
 
       - name: Query project logs
