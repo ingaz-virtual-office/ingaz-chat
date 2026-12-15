@@ -1,5 +1,11 @@
 name: daily-backup
 
+# one run at a time for the whole workflow: schedule, fallback schedule and manual
+# dispatch all queue behind the same group, so two runs can never overlap.
+concurrency:
+  group: daily-backup-lock
+  cancel-in-progress: false
+
 on:
   schedule:
     - cron: "0 3 * * *"
@@ -8,6 +14,10 @@ on:
     inputs:
       force:
         description: "Run even if a backup for today already exists"
+        type: boolean
+        default: false
+      skip_dump:
+        description: "Repair mode: reuse today's encrypted file from the backups repo and only redo the email leg"
         type: boolean
         default: false
 
@@ -29,23 +39,35 @@ jobs:
             "https://api.github.com/repos/ingaz-virtual-office/ingaz-chat-backups/contents/daily/backup-${DATE}.jsonl.gz.enc")
           if [ "$CODE" = "200" ]; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "a backup for ${DATE} already exists - skipping this run"
+            echo "a backup for ${DATE} already exists in the repo"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
-            echo "no backup for ${DATE} yet - running"
+            echo "no backup for ${DATE} in the repo yet"
           fi
+          mkdir -p out
+
+      - name: Reuse today's encrypted file (repair mode)
+        if: inputs.skip_dump && steps.guard.outputs.exists == 'true'
+        env:
+          BACKUP_PAT: ${{ secrets.BACKUP_PAT }}
+        run: |
+          curl -sL -H "Authorization: token ${BACKUP_PAT}" \
+            -o "out/backup-${{ steps.guard.outputs.date }}.jsonl.gz.enc" \
+            "https://raw.githubusercontent.com/ingaz-virtual-office/ingaz-chat-backups/main/daily/backup-${{ steps.guard.outputs.date }}.jsonl.gz.enc"
+          ls -l out
+          echo ok > out/leg-reuse.ok
 
       - name: Dump database
-        if: steps.guard.outputs.exists != 'true' || inputs.force
+        if: (steps.guard.outputs.exists != 'true' || inputs.force) && !inputs.skip_dump
         env:
           SB_MGMT_TOKEN: ${{ secrets.SB_MGMT_TOKEN }}
           SB_REF: ${{ secrets.SB_REF }}
         run: |
-          mkdir -p out
-          python3 scripts/backup.py "out/backup-$(date -u +%Y%m%d).jsonl.gz"
+          python3 scripts/backup.py "out/backup-$(date -u +%Y%m%d).jsonl.gz" | tee out/dump.json
+          echo ok > out/leg-dump.ok
 
       - name: Encrypt
-        if: steps.guard.outputs.exists != 'true' || inputs.force
+        if: (steps.guard.outputs.exists != 'true' || inputs.force) && !inputs.skip_dump
         env:
           PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
@@ -54,15 +76,18 @@ jobs:
             rm "$f"
           done
           ls -l out
+          echo ok > out/leg-encrypt.ok
 
       - name: Email encrypted copy (off-GitHub copy)
-        if: steps.guard.outputs.exists != 'true' || inputs.force
+        if: steps.guard.outputs.exists != 'true' || inputs.force || inputs.skip_dump
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-        run: python3 scripts/email_backup.py out/*.jsonl.gz.enc
+        run: |
+          python3 scripts/email_backup.py out/*.jsonl.gz.enc | tee out/email.json
+          echo ok > out/leg-email.ok
 
       - name: Push encrypted copy to backups repo
-        if: steps.guard.outputs.exists != 'true' || inputs.force
+        if: (steps.guard.outputs.exists != 'true' || inputs.force) && !inputs.skip_dump
         env:
           BACKUP_PAT: ${{ secrets.BACKUP_PAT }}
         run: |
@@ -75,11 +100,37 @@ jobs:
           git add -A
           git commit -m "backup $(date -u +%F)" || echo "nothing new"
           git push
+          echo ok > "$GITHUB_WORKSPACE/out/leg-repo.ok"
 
       - name: Keep artifact
-        if: steps.guard.outputs.exists != 'true' || inputs.force
+        if: (steps.guard.outputs.exists != 'true' || inputs.force) && !inputs.skip_dump
         uses: actions/upload-artifact@v4
         with:
           name: backup-encrypted
           path: out/*.enc
           retention-days: 7
+
+      - name: Leg summary
+        if: always()
+        run: |
+          echo "===== BACKUP LEGS ($(date -u +%F)) ====="
+          echo "mode: force=${{ inputs.force }} skip_dump=${{ inputs.skip_dump }} repo_has_today=${{ steps.guard.outputs.exists }}"
+          missing=""
+          for leg in dump encrypt email repo; do
+            if [ -f "out/leg-$leg.ok" ]; then
+              echo "leg $leg = ok"
+            elif [ "${{ inputs.skip_dump }}" = "true" ] && { [ "$leg" = "dump" ] || [ "$leg" = "encrypt" ] || [ "$leg" = "repo" ]; }; then
+              echo "leg $leg = reused (repo copy already there)"
+            elif [ "${{ steps.guard.outputs.exists }}" = "true" ] && [ "${{ inputs.force }}" != "true" ] && [ "${{ inputs.skip_dump }}" != "true" ]; then
+              echo "leg $leg = skipped (already done today)"
+            else
+              echo "leg $leg = FAILED or not reached"
+              missing="$missing $leg"
+            fi
+          done
+          echo "leg drive = not_automated (no free service account; Drive copy is manual or by the backup agent)"
+          if [ -n "$missing" ]; then
+            echo "RESULT=INCOMPLETE missing:$missing - rerun with skip_dump=true to redo only the email leg, or force=true for a full redo"
+            exit 1
+          fi
+          echo "RESULT=COMPLETE (repo + email + artifact)"
