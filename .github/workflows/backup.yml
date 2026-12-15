@@ -51,9 +51,9 @@ jobs:
         env:
           BACKUP_PAT: ${{ secrets.BACKUP_PAT }}
         run: |
-          curl -sL -H "Authorization: token ${BACKUP_PAT}" \
+          curl -sL -H "Authorization: token ${BACKUP_PAT}" -H "Accept: application/vnd.github.raw" \
             -o "out/backup-${{ steps.guard.outputs.date }}.jsonl.gz.enc" \
-            "https://raw.githubusercontent.com/ingaz-virtual-office/ingaz-chat-backups/main/daily/backup-${{ steps.guard.outputs.date }}.jsonl.gz.enc"
+            "https://api.github.com/repos/ingaz-virtual-office/ingaz-chat-backups/contents/daily/backup-${{ steps.guard.outputs.date }}.jsonl.gz.enc"
           ls -l out
           echo ok > out/leg-reuse.ok
 
