@@ -6,6 +6,8 @@
 
 const CFG = window.INGAZ_CONFIG || {};
 const VERSION = CFG.version || 'dev';
+const NATIVE = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+const pushPlugin = () => (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.IngazPush) || null;
 const params = new URLSearchParams(location.search);
 const multiTab = params.has('tab');                 // ?tab=1 → per-tab session (testing two accounts on one device)
 const authStorage = multiTab ? window.sessionStorage : window.localStorage;
@@ -18,7 +20,8 @@ const sb = window.supabase.createClient(CFG.url, CFG.anonKey, {
 const state = {
   me: null, convs: [], active: null, messages: [], receipts: {},
   members: [], signed: {}, channel: null, rec: null, recTimer: null, booted: false,
-  reactions: {}, replyTo: null, typing: {}, typeChannel: null, lastTypingSent: 0
+  reactions: {}, replyTo: null, typing: {}, typeChannel: null, lastTypingSent: 0,
+  push: { ok: false, detail: '' }
 };
 
 /* ---------- tiny DOM helpers ---------- */
@@ -175,7 +178,7 @@ async function afterLogin() {
   await refreshConversations();
   subscribeRealtime();
   if (!state.booted) { state.booted = true; askNotifications(); startPresence(); }
-  setTimeout(ensurePush, 1500);
+  setTimeout(() => { NATIVE ? ensureNativePush() : ensurePush(); }, 1500);
 }
 
 function showAuth(msg) {
@@ -759,6 +762,74 @@ async function ensurePush() {
   } catch (e) { console.warn('push subscribe', e); }
 }
 
+/* ---------- background notifications on the Android build (ntfy.sh, 0.8.0) ---------- */
+function randomTopic() {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return 'ingaz-' + [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+async function ensureNativePush() {
+  const P = pushPlugin();
+  if (!P) { state.push = { ok: false, detail: 'ملحق الإشعارات مش موجود' }; renderPushNotice(); return; }
+  try {
+    let row = null;
+    const cur = await sb.from('ntfy_topics').select('topic').eq('user_id', state.me.id).maybeSingle();
+    if (cur.data && cur.data.topic) row = cur.data;
+    if (!row) {
+      const topic = randomTopic();
+      const ins = await sb.from('ntfy_topics').insert({ user_id: state.me.id, topic }).select('topic').single();
+      if (ins.error) {
+        const again = await sb.from('ntfy_topics').select('topic').eq('user_id', state.me.id).maybeSingle();
+        if (again.data && again.data.topic) row = again.data;
+        else { state.push = { ok: false, detail: ins.error.message }; renderPushNotice(); return; }
+      } else row = ins.data;
+    }
+    const st = await P.start({ topic: row.topic });
+    const denied = st && st.permission === 'denied';
+    state.push = { ok: !!(st && st.running) && !denied, detail: denied ? 'الإذن مرفوض من إعدادات الموبايل' : String((st && st.state) || '') };
+  } catch (e) {
+    state.push = { ok: false, detail: String((e && e.message) || e) };
+  }
+  renderPushNotice();
+}
+
+function renderPushNotice() {
+  if (!NATIVE) return;
+  let bar = $('#push-notice');
+  let dismissed = false;
+  try { dismissed = sessionStorage.getItem('ingaz-push-dismiss') === '1'; } catch (e) {}
+  if (state.push.ok || dismissed) { if (bar) bar.remove(); return; }
+  if (!bar) {
+    const side = $('#sidebar');
+    if (!side) return;
+    bar = el('div', { id: 'push-notice', class: 'push-notice' });
+    side.insertBefore(bar, side.querySelector('.searchbar'));
+  }
+  clear(bar);
+  bar.append(
+    el('span', { class: 'push-notice-txt', text: '🔕 إشعارات الخلفية مش شغالة' + (state.push.detail ? ' — ' + state.push.detail : '') }),
+    el('button', { class: 'ghost sm', text: 'تفعيل', onclick: async () => {
+      await ensureNativePush();
+      toast(state.push.ok ? 'الإشعارات اتفعّلت ✅' : 'لسه مش شغالة: ' + state.push.detail, !state.push.ok);
+    } }),
+    el('button', { class: 'icon-btn', title: 'إخفاء', text: '✕', onclick: () => {
+      try { sessionStorage.setItem('ingaz-push-dismiss', '1'); } catch (e) {}
+      bar.remove();
+    } }));
+}
+
+function pushStatusText() {
+  if (NATIVE) {
+    if (state.push.ok) return 'شغالة في الخلفية ✅';
+    return 'مش شغالة — ' + (state.push.detail || 'لسه ما اشتغلتش');
+  }
+  if (!('Notification' in window)) return 'المتصفح مش بيدعمها';
+  if (Notification.permission === 'granted') return 'شغالة في المتصفح ✅';
+  if (Notification.permission === 'denied') return 'مرفوضة من المتصفح';
+  return 'محتاجة إذن المتصفح';
+}
+
 async function deleteMessage(m) {
   if (!m || m.sender_id !== state.me.id) return;
   if (!window.confirm('تحذف الرسالة دي للجميع؟')) return;
@@ -1134,7 +1205,11 @@ $('#me-avatar').addEventListener('click', () => {
       el('button', { class: 'ghost', text: 'مفاتيح API', onclick: apiKeysModal }),
       adminModalButton(),
       el('button', { class: 'ghost', text: 'عن التطبيق', onclick: aboutModal }),
-      el('button', { class: 'ghost', text: 'خروج', onclick: async () => { try { localStorage.removeItem('ingaz-seen-user'); } catch (e) {} await sb.auth.signOut(); location.reload(); } }))));
+      el('button', { class: 'ghost', text: 'خروج', onclick: async () => {
+        if (NATIVE && pushPlugin()) { try { await pushPlugin().stop(); } catch (e) {} }
+        try { localStorage.removeItem('ingaz-seen-user'); } catch (e) {}
+        await sb.auth.signOut(); location.reload();
+      } }))));
 });
 
 $('#link-about').addEventListener('click', aboutModal);
@@ -1147,8 +1222,11 @@ function aboutModal() {
     el('div', { class: 'kv' }, el('span', { text: 'الحساب' }), el('span', { text: 'بيوزرنيم + باسورد بدون موبايل' })),
     el('div', { class: 'kv' }, el('span', { text: 'الرسائل' }), el('span', { text: 'نص، صور، ملفات، صوتيات' })),
     el('div', { class: 'kv' }, el('span', { text: 'حالة التسليم والقراءة' }), el('span', { text: 'شغالة' })),
+    el('div', { class: 'kv' }, el('span', { text: 'المنصة' }), el('span', { text: NATIVE ? 'أندرويد (APK)' : 'متصفح / ويب' })),
+    el('div', { class: 'kv' }, el('span', { text: 'الإشعارات' }), el('span', { text: pushStatusText() })),
     el('div', { class: 'note', text: 'التشفير: الاتصال مشفّر TLS، والبيانات معزولة لكل مستخدم على السيرفر (Row Level Security). مفيش تشفير من الطرف للطرف (E2E) في النسخة دي.' }),
-    el('div', { class: 'note', text: 'الملفات: حد أقصى 25 ميجا للملف. الإشعارات بتشتغل والتطبيق مقفول على أندرويد بعد تثبيت نسخة الـAPK.' }),
+    el('div', { class: 'note', text: 'الملفات: حد أقصى 25 ميجا للملف. إشعارات الويب بتشتغل من المتصفح، وإشعارات الأندرويد بتشتغل والتطبيق مقفول عن طريق خدمة ntfy.sh المجانية (بدون تخزين للرسالة على سيرفرها).' }),
+    el('div', { class: 'note', text: 'نسخة الـAPK بتفضل شغالة في الخلفية عشان الإشعارات توصلك — هتلاقي إشعار ثابت صغير «الإشعارات شغالة في الخلفية»، ده طبيعي.' }),
     el('div', { class: 'row' }, el('button', { class: 'ghost', text: 'إغلاق', onclick: closeModal }))));
 }
 

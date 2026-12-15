@@ -259,3 +259,17 @@ html,body{max-width:100%;overflow-x:hidden}
 
 /* delete conversation (0.7.1) */
 .ghost.danger{color:var(--danger);border-color:var(--danger)}
+
+/* ---------- background-notification notice (0.8.0) ---------- */
+.push-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #FDF1DC;
+  color: #7A4B00;
+  font-size: 12.5px;
+  border-bottom: 1px solid #F0DFBE;
+}
+.push-notice .push-notice-txt { flex: 1; line-height: 1.45; }
+.push-notice .ghost.sm { white-space: nowrap; }

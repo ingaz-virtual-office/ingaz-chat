@@ -1,0 +1,49 @@
+name: db-tools
+# Small operations runner: applies one SQL migration, or deploys one edge function.
+# Both use the SB_MGMT_TOKEN repo secret, so no token has to live in an agent's sandbox.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'migrate | deploy-function'
+        required: true
+      sql_file:
+        description: 'path of the .sql file in the repo (migrate only)'
+        required: false
+      function_name:
+        description: 'edge function folder name (deploy-function only)'
+        required: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Apply migration
+        if: inputs.mode == 'migrate'
+        env:
+          SB: ${{ secrets.SB_MGMT_TOKEN }}
+        run: |
+          python3 - "${{ inputs.sql_file }}" <<'PY'
+          import os, sys, json, urllib.request
+          path = sys.argv[1]
+          sql = open(path, encoding='utf-8').read()
+          req = urllib.request.Request(
+              "https://api.supabase.com/v1/projects/wcydnnqmtbtouwcperwd/database/query",
+              data=json.dumps({"query": sql}).encode(),
+              method="POST",
+              headers={"Authorization": "Bearer " + os.environ["SB"], "Content-Type": "application/json"})
+          print(urllib.request.urlopen(req, timeout=180).read().decode()[:4000])
+          print("MIGRATION OK:", path)
+          PY
+
+      - name: Deploy edge function
+        if: inputs.mode == 'deploy-function'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SB_MGMT_TOKEN }}
+        run: npx --yes supabase@2 functions deploy "${{ inputs.function_name }}" --project-ref wcydnnqmtbtouwcperwd
