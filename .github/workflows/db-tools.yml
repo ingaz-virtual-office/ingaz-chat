@@ -10,6 +10,9 @@ on:
       sql_file:
         description: 'path of the .sql file in the repo (migrate only)'
         required: false
+      logs_sql:
+        description: 'logs.all SQL (logs mode only)'
+        required: false
       function_name:
         description: 'edge function folder name (deploy-function only)'
         required: false
@@ -40,6 +43,28 @@ jobs:
               headers={"Authorization": "Bearer " + os.environ["SB"], "Content-Type": "application/json"})
           print(urllib.request.urlopen(req, timeout=180).read().decode()[:4000])
           print("MIGRATION OK:", path)
+          PY
+
+      - name: Query project logs
+        if: inputs.mode == 'logs'
+        env:
+          SB: ${{ secrets.SB_MGMT_TOKEN }}
+          LOGS_SQL: ${{ inputs.logs_sql }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.parse, urllib.request
+          sql = os.environ.get('LOGS_SQL') or "select timestamp, event_message from function_edge_logs order by timestamp desc limit 20"
+          url = ("https://api.supabase.com/v1/projects/wcydnnqmtbtouwcperwd/analytics/endpoints/logs.all?sql="
+                 + urllib.parse.quote(sql))
+          req = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["SB"]})
+          try:
+              print(urllib.request.urlopen(req, timeout=120).read().decode()[:8000])
+          except Exception as e:
+              print("LOGS ERROR:", e)
+              try:
+                  print(e.read().decode()[:2000])
+              except Exception:
+                  pass
           PY
 
       - name: Deploy edge function
