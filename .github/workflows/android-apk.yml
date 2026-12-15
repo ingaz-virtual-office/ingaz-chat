@@ -47,7 +47,7 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Copy web assets into the Android project
-        run: npx cap copy android
+        run: npx cap sync android
 
       - name: Set version
         run: |
