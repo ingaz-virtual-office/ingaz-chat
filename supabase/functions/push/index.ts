@@ -73,6 +73,8 @@ Deno.serve(async (req) => {
   }
 
   /* ---------- 2) ntfy.sh (Android APK) ---------- */
+  // Privacy: the notification carries no message content and no preview — only who wrote.
+  // Nothing of the conversation is ever sent to the third-party relay.
   const ntfyResults: any[] = [];
   try {
     const { data: topics } = await sb.from('ntfy_topics').select('user_id,topic').in('user_id', targets);
@@ -84,11 +86,11 @@ Deno.serve(async (req) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             topic: t.topic,
-            title: senderName,
-            message: bodyText,
+            title: 'رسالة جديدة من ' + senderName,
+            message: '',
             priority: 4,
             tags: ['speech_balloon'],
-            cache: 'no', // the public server must not keep the text
+            cache: 'no', // the public server must not keep anything
             click: 'https://ingaz-virtual-office.github.io/ingaz-chat/',
           }),
         });
