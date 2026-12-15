@@ -72,44 +72,15 @@ Deno.serve(async (req) => {
     webRemoved = dead.length;
   }
 
-  /* ---------- 2) ntfy.sh (Android APK) ---------- */
-  // Privacy: the notification carries no message content and no preview — only who wrote.
-  // Nothing of the conversation is ever sent to the third-party relay.
+  // Android notifications are published by the push_ntfy_on_message DB trigger (migration 084),
+  // not from here: this runtime's shared IP gets HTTP 429 from the relay.
   const ntfyResults: any[] = [];
-  try {
-    const { data: topics } = await sb.from('ntfy_topics').select('user_id,topic').in('user_id', targets);
-    for (const t of topics ?? []) {
-      const peer: any = byId.get(t.user_id);
-      try {
-        const res = await fetch(NTFY_BASE + '/', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            topic: t.topic,
-            title: 'رسالة جديدة من ' + senderName,
-            message: '',
-            priority: 4,
-            tags: ['speech_balloon'],
-            cache: 'no', // the public server must not keep anything
-            click: 'https://ingaz-virtual-office.github.io/ingaz-chat/',
-          }),
-        });
-        const ok = res.ok;
-        if (!ok) await res.text();
-        ntfyResults.push({ user: peer?.username, ok, status: res.status });
-      } catch (e: any) {
-        ntfyResults.push({ user: peer?.username, ok: false, error: String(e).slice(0, 120) });
-      }
-    }
-  } catch (e: any) {
-    ntfyResults.push({ ok: false, error: String(e).slice(0, 120) });
-  }
 
   const webSent = webResults.filter(r => r.ok).length;
   const ntfySent = ntfyResults.filter(r => r.ok).length;
   return json({
     ok: true,
     web: { configured: !!(VAPID_PRIVATE && VAPID_PUBLIC), sent: webSent, results: webResults, removed: webRemoved },
-    ntfy: { sent: ntfySent, results: ntfyResults },
+    ntfy: { via: 'db-trigger', sent: ntfySent },
   });
 });
