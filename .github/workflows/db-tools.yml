@@ -54,7 +54,7 @@ jobs:
           python3 - <<'PY'
           import os, json, urllib.parse, urllib.request
           sql = os.environ.get('LOGS_SQL') or "select timestamp, event_message from function_edge_logs order by timestamp desc limit 20"
-          url = ("https://api.supabase.com/v1/projects/wcydnnqmtbtouwcperwd/analytics/endpoints/logs.all?sql="
+          url = ("https://api.supabase.com/v1/projects/wcydnnqmtbtouwcperwd/analytics/endpoints/logs?sql="
                  + urllib.parse.quote(sql))
           req = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["SB"]})
           try:
