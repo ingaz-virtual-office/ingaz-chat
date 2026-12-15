@@ -137,4 +137,4 @@ jobs:
             echo "RESULT=INCOMPLETE missing:$missing - rerun with skip_dump=true to redo only the email leg, or force=true for a full redo"
             exit 1
           fi
-          echo "RESULT=COMPLETE (repo + email + artifact)"
+          echo "RESULT=COMPLETE (repo copy + email sent; artifact kept on full runs only)"
