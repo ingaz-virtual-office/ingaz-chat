@@ -11,6 +11,25 @@
 
 المحتوى: ملف gzip فيه سطر JSON لكل صف: `{"table": "messages", "row": {...}}`، وآخر سطر `_manifest` فيه عدد صفوف كل جدول ووقت النسخ.
 
+## الخطوة اليومية لدرايف (بعد النسخ اليومي)
+
+الفولدر على درايف: `Ingaz Chat Backups` — ID: `1Lebgtf5rEJWz55XOe1_qUtEQCA_fLM4b`
+
+```bash
+# 1) أحدث ملف مشفّر من الريبو الخاص (التوكن من الخزنة: «Ingaz Chat - GitHub token (repo + backups push)»)
+GH_TOKEN=... bash scripts/fetch_latest_backup.sh        # -> /downloads/backups/backup-YYYYMMDD.jsonl.gz.enc
+
+# 2) لو النهاردة اترفع قبل كده، خلص (مفيش داعي لتكرار)
+#    tools google-drive search --query "name = 'ingaz-chat-backup-YYYYMMDD.jsonl.gz.enc' and trashed = false"
+
+# 3) ارفع النسخة المشفّرة
+#    tools google-drive upload --file-path /downloads/backups/backup-YYYYMMDD.jsonl.gz.enc \
+#      --name ingaz-chat-backup-YYYYMMDD.jsonl.gz.enc --mime-type application/octet-stream \
+#      --parent-id 1Lebgtf5rEJWz55XOe1_qUtEQCA_fLM4b
+```
+
+ليه الخطوة دي مش جوه GitHub Actions: Drive API محتاج OAuth2 (service account key أو refresh token)، والاتنين بيتعملوا من داخل حساب جوجل — وده مش متاح من غير تسجيل دخول مرة واحدة للحساب. الحل الحالي: وكيل يومي بينفّذ التلات خطوات دي (بدون أي مفتاح جوجل).
+
 ## استرجاع من GitHub (نسخة مشفّرة)
 
 ```bash
