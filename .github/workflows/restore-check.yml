@@ -1,4 +1,4 @@
-name: restore-check
+name: backup-verify (decrypt + read)
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ on:
     - cron: '0 6 * * 6'
 
 jobs:
-  check:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

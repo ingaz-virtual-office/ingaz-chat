@@ -4,7 +4,10 @@
 
 1. **GitHub** — ملف مشفّر (AES-256) في الـartifact `db-backup-<run_id>` (محفوظ 30 يوم) + نسخة في الريبو الخاص
    `ingaz-virtual-office/ingaz-chat-backups/daily/backup-YYYYMMDD.jsonl.gz.enc` (آخر 30 يوم).
-2. **Google Drive** — فولدر «Ingaz Chat Backups» على حساب moustafashehata535@gmail.com، ملف `ingaz-backup-YYYYMMDD.jsonl.gz` غير مشفّر (آخر 30 يوم).
+2. **Google Drive** — فولدر «Ingaz Chat Backups» على حساب moustafashehata535@gmail.com، نفس الملف **المشفّر** باسم `ingaz-chat-backup-YYYYMMDD.jsonl.gz.enc`. الرفع بيتم يوميًا بخطوة منفصلة بعد النسخ: `scripts/fetch_latest_backup.sh` بتجيب أحدث ملف مشفّر من الريبو الخاص، وبعدها يترفع على درايف.
+   - ملاحظة أمنية: النسخ القديمة اللي على درايف (14 ديسمبر) كانت **غير مشفّرة** باسم `ingaz-backup-YYYYMMDD.jsonl.gz` — الأفضل تتحذف من درايف وتسيب المشفّر بس.
+
+> **الفحص الأسبوعي** (workflow `restore-check`، السبت 06:00 UTC) اسمه الصح **فك تشفير وقراءة**: بيفك تشفير أحدث نسخة، يتأكد إن gzip سليم، ويقارن عدد صفوف كل جدول بالداتابيز الحالية. **ده مش استرجاع** — الاسترجاع الحقيقي هو الخطوات اللي تحت (إعادة البيانات فعليًا).
 
 المحتوى: ملف gzip فيه سطر JSON لكل صف: `{"table": "messages", "row": {...}}`، وآخر سطر `_manifest` فيه عدد صفوف كل جدول ووقت النسخ.
 
@@ -25,9 +28,10 @@ gunzip -k backup.jsonl.gz     # -> backup.jsonl
 
 ## استرجاع من Google Drive
 
-نزّل `ingaz-backup-YYYYMMDD.jsonl.gz` من الفولدر وفك الضغط فقط (مش مشفّر):
+نزّل `ingaz-chat-backup-YYYYMMDD.jsonl.gz.enc` من الفولدر، وبعدها نفس خطوات فك التشفير وفك الضغط اللي فوق (الباسفريز في الخزنة):
 ```bash
-gunzip -k ingaz-backup-YYYYMMDD.jsonl.gz
+openssl enc -d -aes-256-cbc -pbkdf2 -in ingaz-chat-backup-YYYYMMDD.jsonl.gz.enc -out backup.jsonl.gz -pass env:PASSPHRASE
+gunzip -k backup.jsonl.gz
 ```
 
 ## إعادة البيانات لقاعدة البيانات
