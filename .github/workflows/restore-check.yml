@@ -23,7 +23,7 @@ jobs:
         env:
           PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
-          F=$(ls -t /tmp/bk/daily/*.enc | head -1)
+          F=$(ls /tmp/bk/daily/*.enc | sort | tail -1)  # newest by date in the file name, not by mtime
           echo "decrypting: $F"
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$F" -out /tmp/backup.jsonl.gz -pass env:PASSPHRASE
           gzip -t /tmp/backup.jsonl.gz && echo "gzip integrity OK"
