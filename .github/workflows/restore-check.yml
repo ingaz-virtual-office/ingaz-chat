@@ -2,6 +2,10 @@ name: backup-verify (decrypt + read)
 
 on:
   workflow_dispatch:
+    inputs:
+      backup_file:
+        description: 'exact file name in daily/ (empty = newest)'
+        required: false
   schedule:
     # weekly proof that the latest encrypted backup still decrypts and matches the DB
     - cron: '0 6 * * 6'
@@ -23,7 +27,9 @@ jobs:
         env:
           PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
-          F=$(ls /tmp/bk/daily/*.enc | sort | tail -1)  # newest by date in the file name, not by mtime
+          WANT="${{ inputs.backup_file }}"
+          if [ -n "$WANT" ]; then F="/tmp/bk/daily/$WANT"; else F=$(ls /tmp/bk/daily/*.enc | sort | tail -1); fi  # newest by date in the file name, not by mtime
+          [ -f "$F" ] || { echo "no such backup: $F"; exit 1; }
           echo "decrypting: $F"
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$F" -out /tmp/backup.jsonl.gz -pass env:PASSPHRASE
           gzip -t /tmp/backup.jsonl.gz && echo "gzip integrity OK"
